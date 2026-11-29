@@ -1,0 +1,203 @@
+{
+  "metadata": {
+    "grid_name": "Shoubra District Distribution Grid",
+    "zone_count": 12,
+    "source_count": 5
+  },
+  "sources": {
+    "T1": {
+      "name": "Substation T1",
+      "type": "transformer",
+      "capacity_mw": 15.0,
+      "status": "active",
+      "x": 160,
+      "y": 100
+    },
+    "T2": {
+      "name": "Substation T2",
+      "type": "transformer",
+      "capacity_mw": 15.0,
+      "status": "active",
+      "x": 350,
+      "y": 100
+    },
+    "T3": {
+      "name": "Substation T3",
+      "type": "transformer",
+      "capacity_mw": 14.0,
+      "status": "active",
+      "x": 160,
+      "y": 250
+    },
+    "T4": {
+      "name": "Substation T4",
+      "type": "transformer",
+      "capacity_mw": 16.0,
+      "status": "active",
+      "x": 540,
+      "y": 100
+    },
+    "G1": {
+      "name": "Backup Gen G1",
+      "type": "generator",
+      "capacity_mw": 12.0,
+      "status": "standby",
+      "x": 420,
+      "y": 250
+    }
+  },
+  "zones": {
+    "HOSPITAL": {
+      "name": "General Hospital",
+      "load_mw": 5.0,
+      "priority": "critical",
+      "initial_source": "T3",
+      "allowed_sources": ["T3", "T4", "G1"],
+      "x": 760,
+      "y": 100
+    },
+    "WATER_PLANT": {
+      "name": "Water Treatment Plant",
+      "load_mw": 4.5,
+      "priority": "critical",
+      "initial_source": "T4",
+      "allowed_sources": ["T2", "T4", "G1"],
+      "x": 760,
+      "y": 230
+    },
+    "TELECOM_HUB": {
+      "name": "Telecom Exchange Hub",
+      "load_mw": 3.5,
+      "priority": "critical",
+      "initial_source": "T2",
+      "allowed_sources": ["T1", "T2", "T4", "G1"],
+      "x": 760,
+      "y": 360
+    },
+    "Z1": {
+      "name": "Shoubra North Z1",
+      "load_mw": 3.5,
+      "priority": "normal",
+      "initial_source": "T1",
+      "allowed_sources": ["T1", "T2", "T3", "G1"],
+      "x": 120,
+      "y": 370
+    },
+    "Z2": {
+      "name": "Rod El-Farag Z2",
+      "load_mw": 3.0,
+      "priority": "normal",
+      "initial_source": "T1",
+      "allowed_sources": ["T1", "T2", "T4", "G1"],
+      "x": 270,
+      "y": 370
+    },
+    "Z3": {
+      "name": "Industrial Park Z3",
+      "load_mw": 4.0,
+      "priority": "normal",
+      "initial_source": "T1",
+      "allowed_sources": ["T1", "T2", "T3"],
+      "x": 420,
+      "y": 370
+    },
+    "Z4": {
+      "name": "Commercial Plaza Z4",
+      "load_mw": 3.5,
+      "priority": "normal",
+      "initial_source": "T2",
+      "allowed_sources": ["T1", "T2", "T3", "G1"],
+      "x": 570,
+      "y": 370
+    },
+    "Z5": {
+      "name": "Metro Station Z5",
+      "load_mw": 3.0,
+      "priority": "normal",
+      "initial_source": "T2",
+      "allowed_sources": ["T2", "T3", "T4", "G1"],
+      "x": 120,
+      "y": 480
+    },
+    "Z6": {
+      "name": "University Campus Z6",
+      "load_mw": 3.0,
+      "priority": "normal",
+      "initial_source": "T3",
+      "allowed_sources": ["T1", "T3", "T4", "G1"],
+      "x": 270,
+      "y": 480
+    },
+    "Z7": {
+      "name": "Residential East Z7",
+      "load_mw": 2.5,
+      "priority": "normal",
+      "initial_source": "T3",
+      "allowed_sources": ["T2", "T3", "T4"],
+      "x": 420,
+      "y": 480
+    },
+    "Z8": {
+      "name": "Civic Center Z8",
+      "load_mw": 3.0,
+      "priority": "normal",
+      "initial_source": "T4",
+      "allowed_sources": ["T1", "T2", "T4", "G1"],
+      "x": 570,
+      "y": 480
+    },
+    "Z9": {
+      "name": "Market District Z9",
+      "load_mw": 2.5,
+      "priority": "normal",
+      "initial_source": "T4",
+      "allowed_sources": ["T2", "T3", "T4"],
+      "x": 760,
+      "y": 480
+    }
+  },
+  "binary_constraints": [
+    {
+      "z1": "HOSPITAL",
+      "z2": "WATER_PLANT",
+      "type": "neq",
+      "reason": "N-1 Critical Redundancy"
+    },
+    {
+      "z1": "HOSPITAL",
+      "z2": "TELECOM_HUB",
+      "type": "neq",
+      "reason": "N-1 Critical Redundancy"
+    },
+    {
+      "z1": "WATER_PLANT",
+      "z2": "TELECOM_HUB",
+      "type": "neq",
+      "reason": "N-1 Critical Redundancy"
+    },
+    {
+      "z1": "Z1",
+      "z2": "Z4",
+      "type": "neq",
+      "reason": "Feeder Bus Interlock"
+    },
+    {
+      "z1": "Z3",
+      "z2": "Z6",
+      "type": "neq",
+      "reason": "Feeder Bus Interlock"
+    },
+    {
+      "z1": "Z5",
+      "z2": "Z8",
+      "type": "neq",
+      "reason": "Feeder Bus Interlock"
+    },
+    {
+      "z1": "Z7",
+      "z2": "Z9",
+      "type": "neq",
+      "reason": "Feeder Bus Interlock"
+    }
+  ]
+}
