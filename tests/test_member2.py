@@ -14,6 +14,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from app.server import app  # noqa: E402
+from data.grid_generator import SUPPORTED_SIZES, generate_grid, verify_grid  # noqa: E402
 from engine.csp_model import PowerGridCSP  # noqa: E402
 from engine.solver_registry import get_solver, list_available_solvers  # noqa: E402
 
@@ -253,6 +254,46 @@ class TestMinConflictsSolver(unittest.TestCase):
             self.assertEqual(set(data3["comparison"].keys()), expected_solvers)
         finally:
             client.post("/api/reset")
+
+
+class TestGridGenerator(unittest.TestCase):
+    """Contract (A) compliance, determinism, and planted solvability checks."""
+
+    def test_all_sizes_and_tightness_verify_cleanly(self) -> None:
+        for tightness in ("loose", "tight"):
+            for n_zones in SUPPORTED_SIZES:
+                for seed in range(3):
+                    with self.subTest(n_zones=n_zones, tightness=tightness, seed=seed):
+                        grid = generate_grid(n_zones=n_zones, seed=seed, tightness=tightness)
+                        verify_grid(grid)
+                        self.assertEqual(grid["metadata"]["zone_count"], n_zones)
+                        self.assertEqual(len(grid["zones"]), n_zones)
+
+                        # String-only IDs and JSON round-trip
+                        for sid in grid["sources"]:
+                            self.assertIsInstance(sid, str)
+                        for zid, zinfo in grid["zones"].items():
+                            self.assertIsInstance(zid, str)
+                            self.assertIsInstance(zinfo["initial_source"], str)
+                            self.assertGreaterEqual(len(zinfo["allowed_sources"]), 2)
+                            self.assertTrue(all(isinstance(s, str) for s in zinfo["allowed_sources"]))
+
+                        roundtrip = json.loads(json.dumps(grid, allow_nan=False))
+                        self.assertEqual(roundtrip, grid)
+                        verify_grid(roundtrip)
+
+    def test_seed_determinism_and_shuffled_domains(self) -> None:
+        g1 = generate_grid(n_zones=30, seed=42, tightness="tight")
+        g2 = generate_grid(n_zones=30, seed=42, tightness="tight")
+        self.assertEqual(g1, g2)
+
+        # Domains should not put initial_source at index 0 for every zone
+        first_matches = sum(
+            1
+            for z in g1["zones"].values()
+            if z["allowed_sources"][0] == z["initial_source"]
+        )
+        self.assertLess(first_matches, len(g1["zones"]))
 
 
 if __name__ == "__main__":
