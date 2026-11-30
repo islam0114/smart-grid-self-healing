@@ -1,19 +1,18 @@
-"""Guaranteed-solvable synthetic power grid generator (Member 2).
+"""Guaranteed-solvable synthetic power grid generator for CSP scalability benchmarks.
 
-Generates Contract (A) power distribution networks of sizes N in {15, 30, 50, 80}
-(note: the project charter mentions 20-80 and 12/40/60/80 in overview text while
-tasking 15/30/50/80 for scalability benchmarks alongside the 12-zone demo).
+Generates Contract (A) distribution networks of sizes N in {15, 30, 50, 80} at
+two capacity regimes ("loose": 1.35x peak planted load; "tight": 1.0x peak
+planted load rounded up to 0.5 MW) alongside the 12-zone Shoubra demo grid.
 
-Solvability is guaranteed by construction:
+Solvability under both healthy and faulted states is guaranteed by construction:
   1. Plant a valid pre-fault assignment A0 across active transformers.
   2. Plant valid recovery assignments A_single and A_double for designated
      single- and double-transformer fault scenarios.
   3. Build shuffled allowed_sources domains containing all planted sources plus
-     random tie-switch alternatives.
+     random tie-switch alternatives so answers cannot be guessed from order.
   4. Add binary ``neq`` constraints only between pairs that differ across A0,
      A_single, and A_double.
-  5. Size source capacities from the peak planted MW load across scenarios,
-     scaled by the tightness factor (1.0x for "tight", 1.35x for "loose").
+  5. Size source capacities from the peak planted MW load across scenarios.
   6. Verify every planted assignment via ``PowerGridCSP.total_conflicts == 0``.
 """
 

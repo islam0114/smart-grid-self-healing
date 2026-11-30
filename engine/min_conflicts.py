@@ -1,35 +1,43 @@
-"""Min-Conflicts local search CSP solver (Member 2 Free Topic).
+"""Min-Conflicts local search CSP solver (Free Topic — AIMA Section 6.4).
 
-Implemented from scratch using only the Python standard library. Starts from
-the live grid assignment (repairing only zones whose current source is not in
-their active non-faulted domain), applies probabilistic random-walk moves to
-escape plateaus, and performs periodic restarts from the live-grid repair when
-conflict counts stall.
+Implemented from scratch using only the Python standard library following the
+complete-state local search formulation in Russell & Norvig (AIMA, 3rd ed.,
+Ch. 6, Sec. 6.4, Fig. 6.8; Ch. 5 in 4th ed.) and Minton et al. (1992).
 
-Notes on integration and semantics:
-  - ``steps_trace`` entries record ``from_source`` as the zone's source
-    immediately *before* that move (whereas ``basic_csp`` and ``smart_csp``
+Design highlights for online power-grid reconfiguration:
+  - Starts from the live grid assignment (``csp.get_current_assignment()``)
+    and repairs only zones disconnected by faulted sources, preserving healthy
+    feeder switches unless downstream conflicts require rerouting.
+  - Uses sideways moves (random tie-breaking), probabilistic random walk
+    (``p_walk=0.05``), and stall-triggered restarts from the live-grid repair
+    to escape capacity plateaux and flat local minima.
+  - Exposes optional non-textbook tie-breakers (``prefer_initial`` and
+    ``min_overload``) for experimental ablation against ``count_conflicts``'s
+    binary 0/1 overload plateau behavior.
+
+Integration notes:
+  - ``steps_trace`` records ``from_source`` as the zone's source immediately
+    before each transition (unlike ``basic_csp`` and ``smart_csp``, which
     record the pre-solve baseline source).
-  - ``steps_trace`` is capped at 200 entries; if the cap is reached, callers
-    and the UI must read the final configuration from ``assignment``, not by
-    replaying the truncated trace.
-  - Min-Conflicts is an incomplete local search method: returning
-    ``solved=False`` (with ``timed_out=True`` when stopped by step or time
-    limits) never proves the instance is unsolvable, except when the upfront
-    empty-domain or capacity pre-check fails (``timed_out=False``).
-  - Known ``PowerGridCSP.count_conflicts`` plateau weakness: an overloaded
-    source contributes 0 or 1 regardless of MW excess, and relief on the moved
-    zone's previous source is ignored. Keeping conflict count as the primary
-    objective creates flat plateaus; ``tie_break`` modes ``"prefer_initial"``
-    and ``"min_overload"`` are optional extensions beyond textbook
-    Min-Conflicts (``"random"``) evaluated in the benchmark ablation study.
+  - ``steps_trace`` is capped at 200 entries; callers and the SCADA UI must
+    apply the final switch state from ``assignment`` when the trace is capped.
+  - Min-Conflicts is incomplete: ``solved=False`` with ``timed_out=True``
+    indicates budget exhaustion rather than proof of infeasibility (only the
+    upfront empty-domain or capacity pre-check returns ``timed_out=False``).
 """
 
 from __future__ import annotations
 
 import math
 import random
+import sys
 import time
+from pathlib import Path
+
+if __name__ == "__main__" and __package__ is None:
+    _REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+    if _REPO_ROOT not in sys.path:
+        sys.path.insert(0, _REPO_ROOT)
 
 from engine.csp_model import PowerGridCSP
 
@@ -412,3 +420,22 @@ def solve_csp(
         elapsed_ms=elapsed_ms,
         steps_trace=state["steps_trace"],
     )
+
+
+if __name__ == "__main__":
+    demo_path = str(Path(__file__).resolve().parent.parent / "data" / "demo_grid.json")
+    for label, faults in [
+        ("Single Fault (T3)", ["T3"]),
+        ("Double Fault (T1 + T3)", ["T1", "T3"]),
+        ("Triple Fault (T1 + T2 + T3)", ["T1", "T2", "T3"]),
+    ]:
+        grid = PowerGridCSP(demo_path)
+        for src in faults:
+            grid.inject_fault(src)
+        res = solve_csp(grid, seed=42)
+        print(
+            f"[{res['algorithm']}] {label:28s} | Solved: {str(res['solved']):5s} | "
+            f"TimedOut: {str(res['timed_out']):5s} | Conflicts: {res['conflicts_remaining']:2d} | "
+            f"Steps: {res['steps']:4d} | Switches: {res['switch_changes']:2d} | "
+            f"Time: {res['solve_time_ms']} ms"
+        )

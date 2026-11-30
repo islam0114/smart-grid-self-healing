@@ -1,42 +1,41 @@
-# Free Topic Report Section: Min-Conflicts Local Search for Power Grid Self-Healing
+# Free Topic Report Section: Min-Conflicts Local Search Algorithm
 
-**Author:** Paula Amer (Member 2)  
 **Course:** Artificial Intelligence Systems (`CCE414` & `ELE355`) — Faculty of Engineering at Shoubra, Benha University  
-**Module Scope:** `engine/min_conflicts.py`, `data/grid_generator.py`, `experiments/benchmark.py`, `experiments/plot_results.py`, `tests/test_member2.py`
+**Group:** Group 13 | **Project 1:** Smart Power Grid Self-Healing Using Constraint Satisfaction Problems (CSP)  
+**Free Topic:** Min-Conflicts Local Search Algorithm  
+**Author:** Paula Amer Gerges Samuel (بولا عامر جرجس صموئيل) — ID: `435088` (`bola435088@feng.bu.edu.eg`)  
+**Submission Due Date:** December 12, 2026
 
 ---
 
-## 5. Explanation of the Chosen Search Algorithm (`Min-Conflicts`)
+## 5. Chosen Search Algorithm Explanation (`Min-Conflicts` Local Search)
 
-### 5.1 Constructive Systematic Search vs. Complete-State Local Search
+### 5.1 Position in the Course Curriculum & Constructive vs. Local Search
 
-The baseline and informed CSP solvers in this project (`Plain Backtracking`, `Forward Checking`, and `AC-3 + MRV + DH + LCV` in `engine/basic_csp.py` and `engine/smart_csp.py`) are **constructive search** algorithms. They start from an empty assignment `{}` and incrementally assign one zone at a time, backtracking whenever a partial assignment violates unary, binary (`neq`), or capacity constraints. While constructive search is **complete**—guaranteed to find a solution if one exists or prove infeasibility—its worst-case search tree grows exponentially when tight capacity constraints cause late dead ends.
+In our course lectures on Constraint Satisfaction Problems (*Chapter 6: Constraint Satisfaction Problems*, following Russell & Norvig, 3rd ed., Sections 6.1–6.3; Chapter 5 in the 4th ed.), all covered CSP solvers—**Plain Backtracking**, **Forward Checking**, **Arc Consistency (AC-3)**, **Minimum Remaining Values (MRV)**, **Degree Heuristic (DH)**, and **Least Constraining Value (LCV)**—follow a **constructive (incremental) search** paradigm. They start from an empty assignment `{}` and assign one zone at a time, backtracking whenever a partial assignment violates a unary, binary (`neq`), or global capacity constraint. Constructive search is **complete**, guaranteeing either a valid configuration or proof of infeasibility, yet its search tree can grow exponentially when tight capacity constraints cause dead ends deep in the tree.
 
-By contrast, **Min-Conflicts** (Minton et al., 1992; Russell & Norvig, Ch. 5) uses a **complete-state local search** formulation:
+Our Free Topic covers **Section 6.4: Local Search for CSPs** (Russell & Norvig, 2010, pp. 220–222; Minton et al., 1992), which shifts to a **complete-state local search** formulation (connecting directly to the iterative-improvement principles from *Local Search*, Lecture 04 / AIMA Section 4.1):
 
-1. Every zone holds an assigned source from the very start.
-2. In power distribution self-healing, the grid already has a **live pre-fault configuration** (`csp.get_current_assignment()`). Rather than discarding every healthy feeder switch and rebuilding from `{}` (as constructive search does), Min-Conflicts initializes from the live grid and **repairs only the zones disconnected by faulted sources**, leaving healthy connections undisturbed until conflicts force a cascade.
-3. At each iteration, the algorithm selects a currently conflicted zone at random and moves it to a source that minimizes its conflict count.
+1. **Complete-State Formulation:** Every zone holds a power source from the start; path history is irrelevant and only the final conflict-free grid state matters, requiring constant memory relative to the state size rather than a search tree.
+2. **Online Schedule & Grid Repair (AIMA p. 222):** Russell & Norvig highlight a major practical advantage of local search over backtracking in *online* settings—such as repairing a disrupted airline schedule after bad weather at an airport starting from the current schedule so that changes are kept small. Smart power grid self-healing is a direct electrical-engineering analog: when a substation transformer faults, the SCADA system already knows the live configuration (`csp.get_current_assignment()`). Instead of resetting every healthy feeder switch and solving from `{}` like constructive search, Min-Conflicts initializes from the live grid and **repairs only zones disconnected by faulted sources**, keeping healthy zones undisturbed unless downstream conflicts force a cascade.
+3. **Empirical Context from Literature:** On the classic $n$-queens benchmark, Min-Conflicts solves even the $1{,}000{,}000$-queens problem in roughly **50 steps on average** after initial placement because solutions are densely distributed (Russell & Norvig, 2010, p. 221). On real-world constrained scheduling for the **Hubble Space Telescope**, Minton et al. (1992) reduced the time required to schedule a week of observations from **three weeks down to approximately 10 minutes**.
 
-### 5.2 Algorithm Mechanics, Random Walk, and Restarts
+### 5.2 Algorithm Mechanics, Plateaux, Random Walk, and Restarts
 
-In `engine/min_conflicts.py` (`solve_csp`), textbook Min-Conflicts is adapted to the `PowerGridCSP` interface with three mechanisms:
+In `engine/min_conflicts.py` (`solve_csp`), textbook `MIN-CONFLICTS` (AIMA Figure 6.8, p. 221) is adapted to `PowerGridCSP` with four structured stages:
 
-1. **Feasibility Pre-Check:** If any zone has an empty active domain or total grid demand exceeds non-faulted source capacity (`total_demand > available_capacity + 1e-9`), the solver returns `solved=False, timed_out=False, steps=0` immediately.
-2. **Live-Grid Repair Initialization (`_repair_invalid_zones`):** Starting from `a = csp.get_current_assignment()`, only zones whose current source is outside `domains[z]` are shuffled and assigned to the active source minimizing `csp.count_conflicts(z, s, a)`.
-3. **Iterative Min-Conflicts with Random-Walk Escape and Restarts:**
-   - **Min-Conflicts Heuristic:** Pick a random conflicted variable $z \in \text{conflicted}(a)$ and choose $s^* = \arg\min_{s \in D_z} \text{count\_conflicts}(z, s, a)$ (random tie-break by default).
-   - **Sideways Moves & Plateaus:** Because `count_conflicts` returns an integer count, distinct sources frequently tie (e.g., shifting load between two overloaded feeders yields `count_conflicts = 1` on both). Random tie-breaking naturally performs sideways moves across equal-cost states.
-   - **Random Walk ($p = 0.05$):** Following noise-injection principles (Selman, Kautz, & Cohen, 1994), with probability $p = 0.05$ the solver assigns $z$ to a uniformly random source in $D_z$ instead of the greedy minimum, allowing it to climb out of strict local minima.
-   - **Stall-Triggered Restarts:** If `total_conflicts(a)` fails to improve below the current run's best score for `restart_after = max(100, 10n)` consecutive iterations, the search resets `a` back to the live assignment and re-runs randomized fault repair while **preserving cumulative `steps` and elapsed wall-clock time**.
+1. **Feasibility Pre-Check:** Before local search begins, if any zone has an empty active domain or total grid demand exceeds surviving non-faulted capacity ($\sum_i \text{load}(Z_i) > \sum_{s \text{ active}} \text{Cap}(s)$), the solver returns `solved=False, timed_out=False, steps=0` immediately.
+2. **Live-Grid Repair Initialization (`_repair_invalid_zones`):** Starting from `a = csp.get_current_assignment()`, only zones whose current source is outside their active domain `domains[z]` are shuffled and assigned to the active source minimizing `csp.count_conflicts(z, s, a)`. Healthy zones remain fixed during initialization.
+3. **Min-Conflicts Heuristic & Sideways Moves Across Plateaux:** At each step, the solver selects a conflicted zone $z$ uniformly at random from `csp.get_conflicted_variables(a)` and chooses $s^* = \arg\min_{s \in D_z} \text{count\_conflicts}(z, s, a)$, breaking ties uniformly at random. As studied in *Local Search* (Lecture 04, 8-queens benchmark: steepest-ascent hill climbing succeeds only **14%** of the time without sideways moves, jumping to **94%** when up to 100 sideways moves are allowed), allowing equal-cost sideways moves lets search cross flat **shoulders** in the conflict landscape—though sideways moves alone can still cycle on **flat local minima**.
+4. **Random-Walk Escape ($p = 0.05$) & Stall-Triggered Restarts:** Following noise-injection local search (Selman, Kautz, & Cohen, 1994), with probability $p = 0.05$ the solver assigns the selected conflicted zone to a uniformly random source in $D_z$, enabling uphill escapes from local minima. If `total_conflicts(a)` fails to improve below the best score seen since the last start for `restart_after = max(100, 10n)` consecutive iterations, the algorithm resets `a` back to the live grid and re-runs randomized fault repair while **accumulating total `steps` and elapsed wall-clock time across restarts**.
 
-### 5.3 Pseudocode (Adapted to `engine/min_conflicts.py`)
+### 5.3 Pseudocode (Adapted from AIMA Fig. 6.8 to `engine/min_conflicts.py`)
 
 ```text
-function MIN-CONFLICTS-GRID(csp, max_steps=5000, timeout_sec=5.0, p=0.05):
+function MIN-CONFLICTS-GRID(csp, max_steps=5000, timeout_sec=5.0, p=0.05) returns assignment or failure:
     domains <- csp.get_active_domains()
     if any(domains[z] is empty) or total_demand(csp) > surviving_capacity(csp):
-        return Unsolved(solved=False, timed_out=False, steps=0)
+        return Failure(solved=False, timed_out=False, steps=0)
 
     live <- csp.get_current_assignment()
     restart_limit <- max(100, 10 * |variables|)
@@ -46,8 +45,9 @@ function MIN-CONFLICTS-GRID(csp, max_steps=5000, timeout_sec=5.0, p=0.05):
         a <- copy(live)
         invalid <- shuffle([z for z in variables if a[z] not in domains[z]])
         for each z in invalid:
-            check_budget(steps, max_steps, timeout_sec)
-            a[z] <- argmin_{s in domains[z]} csp.count_conflicts(z, s, a)  // random tie-break
+            if steps >= max_steps or elapsed_time() >= timeout_sec:
+                return Timeout
+            a[z] <- argmin_{s in domains[z]} csp.count_conflicts(z, s, a)   // random tie-break
             steps <- steps + 1
         return a
 
@@ -58,9 +58,9 @@ function MIN-CONFLICTS-GRID(csp, max_steps=5000, timeout_sec=5.0, p=0.05):
     while True:
         conflicted <- csp.get_conflicted_variables(a)
         if conflicted is empty and csp.total_conflicts(a) == 0:
-            return Solved(a, steps)
+            return Solution(a, steps)
         if steps >= max_steps or elapsed_time() >= timeout_sec:
-            return Unsolved(solved=False, timed_out=True, steps=steps)
+            return Failure(solved=False, timed_out=True, steps=steps)
 
         if restart_limit > 0 and since_improve >= restart_limit:
             a <- REPAIR-FROM-LIVE()
@@ -73,7 +73,7 @@ function MIN-CONFLICTS-GRID(csp, max_steps=5000, timeout_sec=5.0, p=0.05):
         if random() < p:
             new_s <- random_choice(domains[z])
         else:
-            new_s <- argmin_{s in domains[z]} csp.count_conflicts(z, s, a)  // random tie-break
+            new_s <- argmin_{s in domains[z]} csp.count_conflicts(z, s, a)   // random tie-break
         a[z] <- new_s
 
         cur <- csp.total_conflicts(a)
@@ -84,26 +84,24 @@ function MIN-CONFLICTS-GRID(csp, max_steps=5000, timeout_sec=5.0, p=0.05):
             since_improve <- since_improve + 1
 ```
 
-### 5.4 Known `count_conflicts` Plateau Weakness and Tested Extensions
+### 5.4 Capacity Plateau Weakness & Tested Tie-Break Extensions
 
-In `engine/csp_model.py`, `PowerGridCSP.count_conflicts(zone_id, candidate_source, full_assignment)` adds `0` or `1` for global capacity violation on `candidate_source`, **regardless of how many MW above `capacity_mw` the source sits**, and **ignores the capacity relief gained on the zone's old source**. Consequently, moving a 3.5 MW zone between two overloaded transformers scores identically (`1`), flattening the objective landscape into large capacity plateaus.
+AIMA Section 6.4 (p. 222) observes that CSP local-search landscapes typically contain vast **plateaux** where many assignments sit just one conflict from a solution, and discusses plateau-escape methods including sideways moves, tabu search, simulated annealing / random walk, and **constraint weighting** (giving violated constraints dynamic weights $W_i$ to add topography to flat plateaux).
 
-To test whether heuristic tie-breaking beyond textbook Min-Conflicts improves convergence while keeping `count_conflicts` as the primary score, `engine/min_conflicts.py` exposes two optional non-textbook tie-break extensions (evaluated empirically in Section 7.4):
+In `engine/csp_model.py`, `PowerGridCSP.count_conflicts(zone_id, candidate_source, full_assignment)` adds a binary `0` or `1` when `candidate_source` exceeds `capacity_mw`—**regardless of whether the overload is `0.5 MW` or `10.0 MW`**—and **ignores capacity relief gained on the moved zone's previous source**. As a result, moving a zone between two overloaded transformers scores identically (`1`), creating flat capacity plateaux under tight loading.
 
-* **`prefer_initial` (Extension):** Among minimum-conflict candidates, deterministically pick `initial_source` if present.
-* **`min_overload` (Extension):** Among minimum-conflict candidates, narrow ties to those with the smallest projected MW overload $\max(0, \text{used\_by\_others}_s + \text{load}_z - \text{Cap}_s)$.
+To evaluate whether domain-aware tie-breaking beyond textbook Min-Conflicts helps break these ties while keeping `count_conflicts` as the primary score, `engine/min_conflicts.py` implements two optional extensions evaluated in Section 7.4:
+
+* **`prefer_initial` (Non-Textbook Extension):** Among sources tied for minimum `count_conflicts`, deterministically prefer the zone's `initial_source` if present.
+* **`min_overload` (Non-Textbook Extension):** Among sources tied for minimum `count_conflicts`, keep those with the smallest projected MW excess $\max(0, \text{used\_by\_others}_s + \text{load}_z - \text{Cap}_s)$, breaking remaining ties randomly.
 
 ---
 
 ## 6. Worked Hand-Traced Example (5-Zone Microgrid)
 
-### 6.1 Charter Interpretation Note
+### 6.1 Microgrid Formulation
 
-The project charter specifies *"a 5-zone, 2-transformer fault scenario"*. On a grid with only 2 transformers total, fault-injecting one transformer leaves 1 surviving source—making $N-1$ binary `neq` constraints immediately trivial or infeasible—and fault-injecting both leaves 0 sources. We therefore interpret this cleanly as a **5-zone, 3-transformer microgrid (`T1`, `T2`, `T3`) where 1 transformer (`T1`) faults**, leaving **2 surviving transformers (`T2`, `T3`)** competing under both binary `neq` constraints and tight MW capacity limits.
-
-### 6.2 Microgrid Definition (Contract A JSON)
-
-Every number below is checked automatically against `PowerGridCSP` in `tests/test_member2.py` (`TestHandTrace`).
+To illustrate both binary $N-1$ redundancy conflicts and global MW capacity constraints without collapsing to a trivial single-source network, we trace a **5-zone, 3-transformer microgrid (`T1`, `T2`, `T3`) where 1 transformer (`T1`) faults**, leaving **2 active transformers (`T2`, `T3`)** to absorb all 5 zones. *(If a grid had only 2 transformers total, a single fault would leave 1 source, making binary `neq` constraints immediately infeasible.)* Every conflict score below is verified programmatically against `PowerGridCSP` in `tests/test_member2.py` (`TestHandTrace`).
 
 ```json
 {
@@ -131,47 +129,47 @@ Every number below is checked automatically against `PowerGridCSP` in `tests/tes
 }
 ```
 
-* **Total demand:** $4.0 + 3.0 + 3.0 + 3.0 + 3.0 = 16.0\text{ MW}$.
-* **Pre-fault state:** `H=T1, W=T2, A=T1, B=T3, C=T3` (`T1: 7.0/10.0 MW`, `T2: 3.0/10.0 MW`, `T3: 6.0/9.0 MW`), `total_conflicts = 0`.
-* **Inject Fault `T1`:** Active domains become $D_H = D_A = \{T2, T3\}$, $D_W = D_B = D_C = \{T2, T3\}$. Surviving capacity is $10.0 + 9.0 = 19.0\text{ MW}$ ($84.2\%$ utilization).
+* **Total Demand:** $4.0 + 3.0 + 3.0 + 3.0 + 3.0 = 16.0\text{ MW}$.
+* **Pre-Fault Healthy State:** `(H=T1, W=T2, A=T1, B=T3, C=T3)` -> loads `(T1: 7.0/10.0, T2: 3.0/10.0, T3: 6.0/9.0)` MW, `total_conflicts = 0`.
+* **Fault Injection (`T1` Faulted):** Surviving active domains become $D_H = D_A = D_W = D_B = D_C = \{T2, T3\}$, with surviving capacity $10.0 + 9.0 = 19.0\text{ MW}$ ($84.2\%$ utilization).
 
-### 6.3 Step-by-Step Execution Trace
+### 6.2 Step-by-Step Conflict Trace Table
 
 | Step | Phase & Selected Zone | Conflicted Zones Entering Step | Candidate `count_conflicts(z, s, a)` Scores | Chosen Move (`from -> to`) | Resulting Assignment `(H, W, A, B, C)` | Source Loads `(T1, T2, T3)` MW | `total_conflicts(a)` |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :---: |
-| **0** | Post-fault `T1` | `{H, A}` (invalid on `T1`) | — | — | `(T1, T2, T1, T3, T3)` | `(7.0, 3.0, 6.0)` | **2** |
+| :---: | :--- | :--- | :--- | :--- | :--- | :---: | :---: |
+| **0** | Post-fault `T1` | `{H, A}` (faulted `T1`) | — | — | `(T1, T2, T1, T3, T3)` | `(7.0, 3.0, 6.0)` | **2** |
 | **1** | Repair `H` | `{H, A}` | `T2: 1` (`H == W`), `T3: 1` (`6+4=10 > 9`) | `H: T1 -> T2` *(random tie)* | `(T2, T2, T1, T3, T3)` | `(3.0, 7.0, 6.0)` | **2** |
 | **2** | Repair `A` | `{H, W, A}` | `T2: 0` (`7+3<=10`), `T3: 1` (`A == B`) | `A: T1 -> T2` | `(T2, T2, T2, T3, T3)` | `(0.0, 10.0, 6.0)` | **1** |
 | **3** | Search picks `H` | `{H, W}` | `T2: 1` (`H == W`), `T3: 1` (`6+4=10 > 9`) | `H: T2 -> T3` *(sideways move)* | `(T3, T2, T2, T3, T3)` | `(0.0, 6.0, 10.0)` | **1** |
-| **4** | Search picks `C` | `{H, B, C}` (`T3` over 9 MW) | `T2: 0` (`6+3<=10`), `T3: 1` (`10 > 9`) | `C: T3 -> T2` | `(T3, T2, T2, T3, T2)` | `(0.0, 9.0, 7.0)` | **0** |
+| **4** | Search picks `C` | `{H, B, C}` (`T3` > 9 MW) | `T2: 0` (`6+3<=10`), `T3: 1` (`10 > 9`) | `C: T3 -> T2` | `(T3, T2, T2, T3, T2)` | `(0.0, 9.0, 7.0)` | **0** |
 
-**Key Observations from the Trace:**
+### 6.3 Walkthrough Analysis
 
-* **Why Step 1 keeps `total_conflicts = 2`:** Moving `H` from faulted `T1` to `T2` removes the unary fault on `H` ($-1$), introduces the binary redundancy conflict `H == W` ($+1$), while `A` remains on faulted `T1` ($1$ unary conflict), leaving `total_conflicts = 2`.
-* **Non-obvious sideways move at Step 3:** At Step 2, `H` and `W` are the only conflicted variables. If the random pick selects `H`, **neither** `T2` nor `T3` improves `count_conflicts` (`T2: 1`, `T3: 1`). Taking the equal-cost sideways move `H -> T3` converts the conflict type from a binary `H != W` edge violation into a capacity overload on `T3` ($10.0 > 9.0\text{ MW}$), freeing `T2` down to $6.0\text{ MW}$. That immediately makes `C` (an unconstrained normal zone) solvable at Step 4 via `C -> T2` (`count_conflicts = 0`), resolving the entire grid in `3` switch changes (`H`, `A`, `C`).
-* **Order sensitivity:** Had Step 3 randomly picked `W` instead of `H` from `{H, W}`, `count_conflicts("W", "T3", a) == 0` ($6.0 + 3.0 = 9.0 \le 9.0$) would have solved the grid immediately in one greedy move (`W -> T3`).
+* **Step 1 (`total_conflicts` stays `2`):** Moving `H` off faulted `T1` onto `T2` eliminates `H`'s unary fault violation ($-1$), introduces the binary redundancy conflict `H == W` ($+1$), and leaves `A` still on faulted `T1` ($1$ unary conflict), so `total_conflicts(a)` remains `2`.
+* **Step 3 (Non-Obvious Sideways Plateau Move):** Entering Step 3, only `H` and `W` are conflicted. When `H` is chosen, **neither** `T2` nor `T3` reduces `count_conflicts` (`T2: 1`, `T3: 1`). Taking the equal-cost sideways move `H: T2 -> T3` keeps `total_conflicts = 1`, but transforms the violation from a binary interlock (`H == W`) into a capacity overload on `T3` ($10.0 > 9.0\text{ MW}$) while freeing `4.0 MW` on `T2`. That unlocks a `0`-conflict move for unconstrained zone `C` (`C: T3 -> T2`) at Step 4, resolving the entire grid in `3` switch modifications (`H`, `A`, `C`).
+* **Stochastic Sensitivity:** Had Step 3 randomly selected `W` instead of `H` from `{H, W}`, `count_conflicts("W", "T3", a) == 0` ($6.0 + 3.0 = 9.0 \le 9.0$) would have solved the grid in a single greedy step (`W: T2 -> T3`).
 
 ---
 
-## 7. Scientific & Empirical Evaluation
+## 7. Evaluation of Min-Conflicts
 
-All metrics below are taken directly from `experiments/outputs/benchmark_summary.csv`, `experiments/outputs/ablation_demo.csv`, and `experiments/outputs/run_info.txt` (`Python 3.13.14`, `Windows-11-10.0.26300-SP0`, `12` logical CPUs, `max_steps=5000`, `timeout_sec=5.0`, git commit `77b9e03`, `0` runtime errors across `6,903` benchmark runs).
+All experimental metrics below come directly from `experiments/outputs/benchmark_summary.csv`, `experiments/outputs/ablation_demo.csv`, and `experiments/outputs/run_info.txt` (`Python 3.13.14`, `Windows-11-10.0.26300-SP0`, `12` logical CPUs, `max_steps=5000`, `timeout_sec=5.0`, `6,903` main benchmark runs with `0` exceptions/crashes).
 
-### 7.1 Theoretical Complexity & Correctness Properties
+### 7.1 Theoretical Properties & Code-Level Complexity
 
-* **Completeness (Incomplete):** Min-Conflicts is an **incomplete** stochastic local search algorithm. When all surviving configurations exist (`solved=True`), every solution returned by `solve_csp` is strictly verified to satisfy `csp.total_conflicts(assignment) == 0`. However, returning `solved=False, timed_out=True` after exhausting `max_steps` or `timeout_sec` **never proves infeasibility**. On the 12-zone demo grid's 5 truly infeasible double faults (`T1+T2`, `T1+T4`, `T2+T3`, `T2+T4`, `T3+T4`—confirmed via exhaustive search to have `0` solutions), all three systematic solvers terminate with `solved=False, timed_out=False` (e.g., `smart_csp` proves infeasibility in `0–139` steps), whereas Min-Conflicts hits `max_steps=5000` (`timed_out=True` on `30/30` runs). Only when the upfront empty-domain or capacity pre-check fails (such as triple fault `T1+T2+T3`, `41.0 MW > 28.0 MW` surviving capacity) does Min-Conflicts return `solved=False, timed_out=False, steps=0` immediately.
-* **Optimality (Non-Optimal in Switch Count):** Min-Conflicts optimizes local conflict counts, not $\Delta_{\text{switches}}$. While live-grid initialization avoids moving healthy zones unnecessarily, random walks and restarts can introduce extra switch flips. For example, on `demo_grid.json` double fault `T1+T3` (exhaustive minimum = `7` switches), Min-Conflicts achieves a median of `7.0` switches (`30` benchmark seeds) with a 95th percentile of `9.0` (and median `8.0` across `100` ablation seeds).
-* **Space Complexity ($O(n + E + S)$):** Where $n = |X|$ zones, $E$ binary `neq` constraints, and $S$ sources. Unlike backtracking search trees (which store recursion stack frames and cloned domain dictionaries at every depth), Min-Conflicts stores only a single complete assignment dictionary of size $n$ and the active domain map.
-* **Time Complexity per Step ($O(n^2 + |D| \cdot n + E + S)$ — NOT $O(|D|)$):** Inspecting `engine/csp_model.py` and `engine/min_conflicts.py` reveals why a naive $O(|D|)$ estimate is wrong for this codebase:
-  1. `csp.get_conflicted_variables(a)` loops over all $n$ zones and invokes `csp.count_conflicts(zid, a[zid], a)` on each.
-  2. Each `count_conflicts` call iterates over `neighbors[zid]` ($O(\deg(zid))$) and scans the entire `full_assignment` dictionary (`for other_z, assigned_src in full_assignment.items()`) to compute `used_by_others`, costing $O(\deg(zid) + n) = O(n)$ per call.
-  3. Thus `get_conflicted_variables(a)` alone costs **$O(n^2)$** per iteration.
-  4. Scoring candidate sources $s \in D_z$ calls `count_conflicts` $|D_z|$ times ($O(|D| \cdot n)$), and `csp.total_conflicts(a)` for stall tracking scans zones, binary edges, and sources ($O(n + E + S)$).
-  5. Consequently, **each iteration takes $O(n^2 + |D| \cdot n + E + S)$ time**. Achieving textbook $O(|D|)$ per step would require maintaining incremental per-source MW loads and per-zone conflict caches across moves.
+* **Completeness (Incomplete):** Min-Conflicts is **incomplete**. Every returned solution (`solved=True`) is strictly verified against `csp.total_conflicts(assignment) == 0`. However, stopping with `solved=False, timed_out=True` after `max_steps` or `timeout_sec` **does not prove infeasibility**. On the 12-zone Shoubra demo grid's five truly infeasible double faults (`T1+T2`, `T1+T4`, `T2+T3`, `T2+T4`, `T3+T4`—confirmed via exhaustive enumeration to have `0` valid solutions), systematic solvers prove infeasibility (`solved=False, timed_out=False`, e.g., `smart_csp` in `0–139` steps), whereas Min-Conflicts exhausts its `5000`-step budget (`timed_out=True` on `30/30` seeds). Only structural or capacity pre-check failures—such as triple fault `T1+T2+T3` (`41.0 MW > 28.0 MW` surviving capacity)—terminate immediately with `solved=False, timed_out=False, steps=0`.
+* **Optimality (Non-Optimal in Switch Count):** Min-Conflicts minimizes local constraint violations rather than $\Delta_{\text{switches}}$. Live-grid initialization strongly favors low switch counts, but stochastic walks and restarts can introduce extra flips (e.g., on `T1+T3`, where exhaustive search finds a minimum of `7` switches across `16` solutions, Min-Conflicts has median `7.0` and `p95 = 9.0` over 30 benchmark seeds, and median `8.0` over 100 ablation seeds).
+* **Space Complexity ($O(n + E + S)$):** For $n$ zones, $E$ binary constraints, and $S$ sources, Min-Conflicts maintains a single complete assignment map and active domain dictionary—avoiding recursion stacks and per-depth domain clones used by constructive search.
+* **Per-Step Time Complexity ($O(n^2 + |D| \cdot n + E + S)$ — Not $O(|D|)$):** Inspecting `engine/csp_model.py` and `engine/min_conflicts.py` directly shows why per-step runtime scales quadratically with $n$ in this implementation:
+  1. `csp.get_conflicted_variables(a)` iterates over all $n$ zones and calls `csp.count_conflicts(zid, a[zid], a)` on each.
+  2. Each `count_conflicts` call iterates over `self.neighbors[zid]` ($O(\deg(zid))$) and scans the entire `full_assignment` dictionary to sum MW load on `candidate_source`, costing $O(\deg(zid) + n) = O(n)$.
+  3. Therefore `get_conflicted_variables(a)` alone takes **$O(n^2)$** per iteration.
+  4. Evaluating all $|D_z|$ candidate sources for the chosen zone costs $O(|D| \cdot n)$, and `csp.total_conflicts(a)` for stall detection costs $O(n + E + S)$.
+  5. Thus each iteration costs **$O(n^2 + |D| \cdot n + E + S)$**. Reaching textbook $O(|D|)$ per step would require maintaining incremental per-source MW load totals and conflict-set caches across individual moves.
 
-### 7.2 Demo Grid Results (`demo_grid.json`, $N = 12$)
+### 7.2 Demo Grid Results (`data/demo_grid.json`, $N = 12$)
 
-| Scenario | Demand / Cap | Solver | Success Rate | Median Time (ms, Succ.) | Median Steps (All) | Median Switches (Succ.) | Exhaustive Min Switches |
+| Scenario | Demand / Cap | Solver | Success Rate | Median Time (ms, Succ. Only) | Median Steps (All) | Median Switches (Succ. Only) | Exhaustive Min Switches |
 | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
 | `none` | 0.569 | `min_conflicts` | **100%** (30/30) | **0.063** | 0.0 | **0.0** | 0 |
 | `none` | 0.569 | `smart_csp` | 100% (3/3) | 0.668 | 12.0 | 2.0 | 0 |
@@ -182,25 +180,25 @@ All metrics below are taken directly from `experiments/outputs/benchmark_summary
 | `T1+T3` (Double) | 0.954 | `smart_csp` | 100% (3/3) | 2.925 | 89.0 (77 bt) | 10.0 | 7 |
 | `T1+T3` (Double) | 0.954 | `forward_checking` | 100% (3/3) | 3.286 | 204.0 (192 bt) | 11.0 | 7 |
 | `T1+T3` (Double) | 0.954 | `backtracking` | 100% (3/3) | 1.107 | 536.0 (226 bt) | 11.0 | 7 |
-| `T3+G1` (Double) | 0.891 | `min_conflicts` | 100% (30/30) | **4.103** (p95: 11.524) | 97.5 | 7.0 | 5 |
+| `T3+G1` (Double) | 0.891 | `min_conflicts` | 100% (30/30) | 4.103 (p95: 11.524) | 97.5 | 7.0 | 5 |
 | `T3+G1` (Double) | 0.891 | `smart_csp` / `bt` | 100% (3/3) | 0.615 / **0.075** | 14.0 / 17.0 | 9.0 / 5.0 | 5 |
 | `T1+T2` (Infeasible) | 0.976 | `min_conflicts` | 0% (30 timeouts) | — | 5000.0 | — | N/A |
 | `T1+T2` (Infeasible) | 0.976 | `smart_csp` | 0% (0 timeouts, proved) | — | 17.0 (17 bt) | — | N/A |
-| `T1+T2+T3` (Triple) | 1.464 | All 4 solvers | 0% (0 timeouts, proved) | — | 0–10.0 | — | N/A |
+| `T1+T2+T3` (Triple) | 1.464 | All 4 solvers | 0% (0 timeouts, proved) | — | 0.0–10.0 | — | N/A |
 
-### 7.3 Scalability Results Across Generated Grids ($N \in \{15, 30, 50, 80\}$)
+### 7.3 Scalability Results Across Synthetic Grids ($N \in \{15, 30, 50, 80\}$)
 
-*(Charter mismatch note: the charter lists `20–80` zones in Section 4, `12/40/60/80` in Section 1, and `15/30/50/80` in Section 6; benchmarks follow Section 6 using `15/30/50/80` across 10 seeds $\times$ 2 tightness levels alongside the 12-zone demo. Demand/surviving-capacity ratios across generated grids: **Loose** single `0.539–0.697`, double `0.682–0.735`; **Tight** single `0.717–0.937`, double `0.878–1.000`.)*
+Synthetic grids were generated via `data/grid_generator.py` (`10` grids per size and tightness level, `30` seeds for Min-Conflicts = `300` runs/cell; `3` timing repeats for deterministic solvers = `30` runs/cell). Measured demand-to-surviving-capacity ratios: **Loose** single `0.539–0.697`, double `0.682–0.735`; **Tight** single `0.717–0.937`, double `0.878–1.000`. Corresponding 300-DPI charts are stored in `experiments/outputs/solve_time.png`, `steps_backtracks.png`, `switch_changes.png`, `success_rate_tight.png`, and `ablation_demo.png`.
 
 | Size & Tightness | Fault | Solver | Success Rate | Timeouts | Median Time (ms, Succ. Only) | p95 Time (ms, Succ. Only) | Median Steps (All) | Median Switches (Succ. Only) |
 | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `15 loose` | `double` | `backtracking` | 100% | 0 | **0.084** | 0.154 | 21.5 | 10.0 |
-| `15 loose` | `double` | `smart_csp` | 100% | 0 | 0.764 | 1.255 | 15.0 | 8.0 |
-| `15 loose` | `double` | `min_conflicts` | 100% | 0 | 0.211 | 0.372 | 7.0 | **7.0** |
+| `15 loose` | `double` | `backtracking` | 100% | 0/30 | **0.084** | 0.154 | 21.5 | 10.0 |
+| `15 loose` | `double` | `smart_csp` | 100% | 0/30 | 0.764 | 1.255 | 15.0 | 8.0 |
+| `15 loose` | `double` | `min_conflicts` | 100% | 0/300 | 0.211 | 0.372 | 7.0 | **7.0** |
 | `80 loose` | `double` | `backtracking` | 50% | 15/30 | **0.529** | 5.365 | 2990.0 | 50.0 |
 | `80 loose` | `double` | `forward_checking` | 90% | 3/30 | 24.082 | 180.183 | 82.0 | 50.0 |
 | `80 loose` | `double` | `smart_csp` | **100%** | 0/30 | 15.639 | 21.187 | 80.0 | 11.0 |
-| `80 loose` | `double` | `min_conflicts` | **100%** | 0/30 | 1.145 | 1.427 | 9.0 | **9.0** |
+| `80 loose` | `double` | `min_conflicts` | **100%** | 0/300 | 1.145 | 1.427 | 9.0 | **9.0** |
 | `15 tight` | `double` | `smart_csp` | **100%** | 0/30 | **0.864** | 2.261 | 16.0 | **8.5** |
 | `15 tight` | `double` | `min_conflicts` | **100%** | 0/300 | 3.274 | 33.146 | 64.5 | 9.0 |
 | `30 tight` | `double` | `smart_csp` | **100%** | 0/30 | **3.185** | 58.214 | 34.5 | **14.5** |
@@ -218,35 +216,34 @@ All metrics below are taken directly from `experiments/outputs/benchmark_summary
 | `80 tight` | `double` | `smart_csp` | **90%** | 3/30 | **14.582** | 192.971 | 81.0 | 27.0 |
 | `80 tight` | `double` | `min_conflicts` | 68% | 96/300 | 405.946 | 2135.254 | 1924.0 | **25.0** |
 
-### 7.4 Ablation Findings & Critical Assessment of Charter Hypotheses
+### 7.4 Ablation Study & Trade-Off Conclusions
 
 From `experiments/outputs/ablation_demo.csv`:
 
-* **Random Walk and Restarts (`demo_grid.json`, 100 seeds):** Both `p0.05_random` and `p0_random` (with `restart_after = 120`) achieve **100%** success across all 11 solvable demo scenarios, with `p=0.05` cutting median steps on `T3+G1` from `172.5` down to `76.0`. Disabling both random walk and restarts (`p0_random_norestart`) drops `T1+T3` to **97%** (`3` timeouts) and collapses `T3+G1` to **37%** (`63` timeouts).
-* **Tie-Break Extensions vs. Textbook Random:** On the demo grid, `p0.05_prefer_initial` and `p0.05_min_overload` solve 100% only by taking far more steps (`141.0` and `200.5` median steps on `T1+T3` vs `24.5` for textbook random; `190.0` and `364.5` on `T3+G1` vs `76.0`). On generated tight double faults (`300` runs each), `p0.05_random` leads at $N=30$ (**98.0%** vs `96.7%` for `p0_random` and `85.7%` for `p0.05_min_overload`), while at $N=50$ `p0.05_min_overload` edges ahead (**87.7%** vs `82.0%` for `p0.05_random`, with fewer switches `16.0` vs `21.0`). Because `min_overload` hurts on demo grids and $N=30$ tight packing, textbook random tie-breaking remains the default.
-* **Charter Hypothesis 1 ("Massive Speed Advantage on Large Grids"):** **Conditionally confirmed on loose and single-fault tight grids, but refuted on tight double-fault scaling and small/easy grids.** On `80 loose double` (`100%` in `1.145 ms` vs `smart_csp` `15.639 ms`) and `80 tight single` (`100%` in `7.770 ms` vs `14.595 ms`), Min-Conflicts excels while `backtracking` and `forward_checking` collapse. Conversely, on easy/loose grids `backtracking` has lower median runtime when it avoids dead ends (`0.084–0.529 ms`), and on **tight double-fault grids** `smart_csp` decisively beats Min-Conflicts at $N=15$ (`0.864` vs `3.274 ms`), $N=30$ (`3.185` vs `31.765 ms`, `100%` vs `98%`), and $N=80$ (`14.582` vs `405.946 ms`, `90%` vs `68%`) due to `count_conflicts` plateaus and the $O(n^2)$ per-step scan.
-* **Charter Hypothesis 2 ("Minimal Switch Modifications"):** **Supported relative to unguided constructive baselines, not globally optimal.** Because Min-Conflicts repairs only stranded zones from `live_assignment`, it flips `5–12` switches on single faults (`N=15..80`) vs `10–52` on `backtracking`/`forward_checking`, and beats `smart_csp` on `T3` (`3` vs `8`) and `T1+T3` (`7` vs `10`). On $N=30$ and $N=50$ tight double faults, however, `smart_csp`'s `not_initial` LCV term matches or beats Min-Conflicts (`14.5` vs `17.0`, `20.5` vs `21.0`).
+* **Role of Random Walk and Restarts (`demo_grid.json`, 100 seeds):** Both `p0.05_random` and `p0_random` (with `restart_after = 120`) solve **100%** of all 11 solvable demo scenarios, with `p = 0.05` reducing median steps on `T3+G1` from `172.5` down to `76.0`. Disabling both random walk and restarts (`p0_random_norestart`) drops `T1+T3` to **97%** (`3` timeouts) and collapses `T3+G1` to **37%** (`63` timeouts), empirically confirming that plateau escape is essential.
+* **Tie-Break Extensions vs. Textbook Random:** On the 12-zone demo, `p0.05_prefer_initial` and `p0.05_min_overload` still reach `100%` with restarts enabled but need far more steps (`141.0` and `200.5` median steps on `T1+T3` vs. `24.5` for textbook random; `190.0` and `364.5` on `T3+G1` vs. `76.0`). On generated tight double faults (`300` runs each), `p0.05_random` beats `p0.05_min_overload` at $N=30$ (**98.0%** vs. **85.7%**, `250.5` vs. `366.0` steps), while `p0.05_min_overload` slightly edges ahead at $N=50$ (**87.7%** vs. **82.0%**, `16.0` vs. `21.0` switches). Because deterministic tie-breaking hurts convergence on demo and $N=30$ grids, textbook random tie-breaking remains the default.
+* **Speed Trade-Offs:** Min-Conflicts delivers a large speed advantage over `forward_checking` and `smart_csp` on **loose grids** (`80 loose double`: `1.145 ms` vs. `15.639 ms` for `smart_csp`, while `backtracking` fails 50% of instances) and **tight single-fault grids** (`80 tight single`: `7.770 ms` vs. `14.595 ms` for `smart_csp`, while `backtracking` hits `0%` and `forward_checking` drops to `30%`). However, Min-Conflicts **loses on easy small/loose grids** to `backtracking` when no dead ends occur (`0.084–0.529 ms` median), and **loses decisively on tight double-fault grids** at $N=15, 30, 80$ to `smart_csp` (`80 tight double`: `smart_csp` achieves `90%` in `14.582 ms` vs. `68%` in `405.946 ms` for Min-Conflicts) due to binary `count_conflicts` capacity plateaux combined with the $O(n^2)$ per-step scan.
+* **Switch-Modification Trade-Offs:** Live-grid repair keeps switch modifications far below unguided constructive baselines (`5–12` switches on single faults for $N=15..80$ vs. `10–52` for `backtracking`/`forward_checking`) and beats `smart_csp` on `T3` (`3` vs. `8`) and `T1+T3` (`7` vs. `10`). Under tight double faults at $N=30$ and $N=50$, however, `smart_csp`'s `not_initial` LCV term matches or slightly improves on Min-Conflicts (`14.5` vs. `17.0` and `20.5` vs. `21.0`).
 
-### 7.5 Reproduction & Member 3 Integration Notes
+### 7.5 Reproducibility & Trace Semantics
 
-* **Trace semantics for SCADA UI (`app/static/`):** In `min_conflicts.py`, `steps_trace[i]["from_source"]` records the zone's source immediately *before* move `i`, whereas `basic_csp.py` and `smart_csp.py` record the pre-solve baseline source. Furthermore, because `steps_trace` is capped at `200` entries, the UI must render the final state from `result["assignment"]`, not by replaying truncated traces.
-* **Reproduction commands (run from repository root):**
+* **Reproduction commands (executed from the repository root):**
   1. `python -m unittest tests.test_member2 -v`
   2. `python experiments/benchmark.py`
   3. `python experiments/plot_results.py`
+* **Trace contract note:** In `min_conflicts.py`, `steps_trace[i]["from_source"]` records the zone's source immediately *before* move `i` (whereas `basic_csp.py` and `smart_csp.py` store the pre-solve baseline source). Because `steps_trace` is capped at `200` entries for UI responsiveness, consumers must read the final grid configuration from `result["assignment"]` whenever the trace is truncated.
 
 ---
 
 ## References
 
-1. Minton, S., Johnston, M. D., Philips, A. B., & Laird, P. (1992). Minimizing conflicts: a heuristic repair method for constraint satisfaction and scheduling problems. *Artificial Intelligence*, 58(1–3), 161–205. DOI: `10.1016/0004-3702(92)90007-K`. *(Verified via bibliographic web lookup.)*
-2. Russell, S., & Norvig, P. *Artificial Intelligence: A Modern Approach*, Chapter 5 ("Constraint Satisfaction Problems", Section "Local Search for CSPs"). *(Verified via bibliographic web lookup; edition page numbers omitted intentionally.)*
-3. Selman, B., Kautz, H. A., & Cohen, B. (1994). Noise Strategies for Improving Local Search. *Proceedings of the 12th National Conference on Artificial Intelligence (AAAI-94)*. *(Verified via bibliographic web lookup.)*
+1. Russell, S., & Norvig, P. (2010). *Artificial Intelligence: A Modern Approach* (3rd ed.), Chapter 6, Section 6.4 ("Local Search for CSPs"), pp. 220–222 (Figures 6.8–6.9), and Section 4.1 ("Local Search Algorithms and Optimization Problems"). Pearson. *(Corresponding material appears in Chapter 5, Section 5.4 of the 4th edition.)*
+2. Minton, S., Johnston, M. D., Philips, A. B., & Laird, P. (1992). Minimizing conflicts: a heuristic repair method for constraint satisfaction and scheduling problems. *Artificial Intelligence*, 58(1–3), 161–205. DOI: `10.1016/0004-3702(92)90007-K`.
+3. Selman, B., Kautz, H. A., & Cohen, B. (1994). Noise Strategies for Improving Local Search. *Proceedings of the 12th National Conference on Artificial Intelligence (AAAI-94)*.
 
 ---
 
-## Code & AI Assistance Disclosure
+## Acknowledgements & Disclosure (Course Guideline Item 8)
 
-* All files under `engine/`, `data/`, `experiments/`, and `tests/` written by Member 2 use only the Python standard library inside `engine/` and `data/` (with `matplotlib` and `numpy` restricted to plotting in `experiments/plot_results.py`).
-* No external CSP solver library or copied third-party source code was used; the Min-Conflicts core follows the textbook formulation in Russell & Norvig (Ch. 5) and Minton et al. (1992).
-* AI coding assistance (Antigravity coding assistant) was used to draft implementation code, unit tests, benchmark/plotting scripts, and report text; all code, trace numbers, and experimental outputs were executed, verified, and reviewed by the student.
+* **Standard & External Libraries Acknowledged by Name Only (No External Listings Included):** Python Standard Library (`random`, `time`, `copy`, `math`, `csv`, `json`, `collections`, `unittest`), `Flask` (REST API), `Matplotlib` (300-DPI chart rendering in `experiments/plot_results.py`), and `NumPy` (array indexing for plotting). No external CSP solver library was used inside `engine/`.
+* **Algorithmic Sources & Assistance Disclosure:** The Min-Conflicts core follows the textbook algorithm in Russell & Norvig (Section 6.4, Fig. 6.8) and Minton et al. (1992). AI coding assistance was used as a drafting and testing aid for implementation, benchmarking, and report editing; all source code, hand-traced conflict tables, unit tests, and benchmark outputs were executed, audited, and verified by the student.
