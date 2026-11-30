@@ -1,0 +1,10 @@
+command_line: python experiments/benchmark.py
+timestamp_utc: 2026-11-30T13:37:57.933618+00:00
+git_commit: 77b9e0397a3b2c4c73886ef3bb19944851153057
+python_version: 3.13.14
+platform: Windows-11-10.0.26300-SP0
+processor: Intel64 Family 6 Model 165 Stepping 2, GenuineIntel
+cpu_count: 12
+max_steps: 5000
+timeout_sec: 5.0
+total_benchmark_wall_sec: 996.98
