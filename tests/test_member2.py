@@ -296,5 +296,97 @@ class TestGridGenerator(unittest.TestCase):
         self.assertLess(first_matches, len(g1["zones"]))
 
 
+class TestHandTrace(unittest.TestCase):
+    """Verify every number in docs_member2/free_topic.md Section 6 against PowerGridCSP."""
+
+    HAND_TRACE_GRID = {
+        "metadata": {
+            "grid_name": "Hand-Trace 5-Zone Microgrid",
+            "zone_count": 5,
+            "source_count": 3,
+        },
+        "sources": {
+            "T1": {"name": "Substation T1", "type": "transformer", "capacity_mw": 10.0, "status": "active", "x": 100, "y": 100},
+            "T2": {"name": "Substation T2", "type": "transformer", "capacity_mw": 10.0, "status": "active", "x": 300, "y": 100},
+            "T3": {"name": "Substation T3", "type": "transformer", "capacity_mw": 9.0, "status": "active", "x": 500, "y": 100},
+        },
+        "zones": {
+            "H": {"name": "Hospital H", "load_mw": 4.0, "priority": "critical", "initial_source": "T1", "allowed_sources": ["T1", "T2", "T3"], "x": 100, "y": 250},
+            "W": {"name": "Water Plant W", "load_mw": 3.0, "priority": "critical", "initial_source": "T2", "allowed_sources": ["T2", "T3"], "x": 220, "y": 250},
+            "A": {"name": "Zone A", "load_mw": 3.0, "priority": "normal", "initial_source": "T1", "allowed_sources": ["T1", "T2", "T3"], "x": 340, "y": 250},
+            "B": {"name": "Zone B", "load_mw": 3.0, "priority": "normal", "initial_source": "T3", "allowed_sources": ["T2", "T3"], "x": 460, "y": 250},
+            "C": {"name": "Zone C", "load_mw": 3.0, "priority": "normal", "initial_source": "T3", "allowed_sources": ["T2", "T3"], "x": 580, "y": 250},
+        },
+        "binary_constraints": [
+            {"z1": "H", "z2": "W", "type": "neq", "reason": "N-1 Critical Redundancy"},
+            {"z1": "A", "z2": "B", "type": "neq", "reason": "Feeder Bus Interlock"},
+        ],
+    }
+
+    def test_hand_trace_matches_power_grid_csp(self) -> None:
+        csp = PowerGridCSP()
+        csp.load_from_dict(self.HAND_TRACE_GRID)
+        self.assertEqual(csp.total_conflicts(csp.get_current_assignment()), 0)
+
+        csp.inject_fault("T1")
+        dom = csp.get_active_domains()
+        a = csp.get_current_assignment()
+
+        # Post-fault initial state
+        self.assertEqual(a, {"H": "T1", "W": "T2", "A": "T1", "B": "T3", "C": "T3"})
+        self.assertEqual(csp.get_conflicted_variables(a), ["H", "A"])
+        self.assertEqual(csp.total_conflicts(a), 2)
+
+        # Step 1: Repair H (T2 -> 1 neq W; T3 -> 1 overload 6+4>9; random tie -> T2)
+        h_scores_1 = {s: csp.count_conflicts("H", s, a) for s in dom["H"]}
+        self.assertEqual(h_scores_1, {"T2": 1, "T3": 1})
+        a["H"] = "T2"
+        self.assertEqual(csp.get_conflicted_variables(a), ["H", "W", "A"])
+        self.assertEqual(csp.total_conflicts(a), 2)
+
+        # Step 2: Repair A (T2 -> 0; T3 -> 1 neq B; pick T2)
+        a_scores_2 = {s: csp.count_conflicts("A", s, a) for s in dom["A"]}
+        self.assertEqual(a_scores_2, {"T2": 0, "T3": 1})
+        a["A"] = "T2"
+        self.assertEqual(csp.get_conflicted_variables(a), ["H", "W"])
+        self.assertEqual(csp.total_conflicts(a), 1)
+        self.assertEqual(
+            {k: v["used_mw"] for k, v in csp.compute_source_loads(a).items()},
+            {"T1": 0.0, "T2": 10.0, "T3": 6.0},
+        )
+
+        # Alternative single-step W check at Step 2
+        w_scores_alt = {s: csp.count_conflicts("W", s, a) for s in dom["W"]}
+        self.assertEqual(w_scores_alt, {"T2": 1, "T3": 0})
+
+        # Step 3: Non-obvious sideways move on H (T2 -> 1 neq W, T3 -> 1 overload 6+4>9; move to T3)
+        h_scores_3 = {s: csp.count_conflicts("H", s, a) for s in dom["H"]}
+        self.assertEqual(h_scores_3, {"T2": 1, "T3": 1})
+        a["H"] = "T3"
+        self.assertEqual(csp.get_conflicted_variables(a), ["H", "B", "C"])
+        self.assertEqual(csp.total_conflicts(a), 1)
+        self.assertEqual(
+            {k: v["used_mw"] for k, v in csp.compute_source_loads(a).items()},
+            {"T1": 0.0, "T2": 6.0, "T3": 10.0},
+        )
+
+        # Step 4: Pick C (T2 -> 0 since 6+3<=10; T3 -> 1 overload; move to T2)
+        c_scores_4 = {s: csp.count_conflicts("C", s, a) for s in dom["C"]}
+        self.assertEqual(c_scores_4, {"T2": 0, "T3": 1})
+        a["C"] = "T2"
+        self.assertEqual(csp.get_conflicted_variables(a), [])
+        self.assertEqual(csp.total_conflicts(a), 0)
+        self.assertEqual(
+            {k: v["used_mw"] for k, v in csp.compute_source_loads(a).items()},
+            {"T1": 0.0, "T2": 9.0, "T3": 7.0},
+        )
+        self.assertEqual(csp.count_switch_changes(a), 3)
+
+        # Also confirm solve_csp solves this microgrid cleanly
+        res = get_solver("min_conflicts")(csp, max_steps=500, timeout_sec=5.0, seed=0)
+        self.assertTrue(res["solved"])
+        self.assertEqual(csp.total_conflicts(res["assignment"]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
