@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCADA — Smart Power Grid Self-Healing</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ═══════════════ TOP STATUS BAR ═══════════════ -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="pulse-dot" id="systemDot"></span>
+      <svg class="brand-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke="#38bdf8" stroke-width="1.8" stroke-linejoin="round" fill="none"/>
+      </svg>
+      <h1>SMART GRID SCADA <span class="brand-sep">//</span> SELF-HEALING AI</h1>
+    </div>
+    <div id="statusBanner" class="status-banner healthy" role="status" aria-live="polite">
+      SYSTEM NOMINAL — 0 CONFLICTS
+    </div>
+    <div class="topbar-right">
+      <div class="clock" id="clockDisplay">--:--:--</div>
+      <div class="mode-tag" id="connectionMode">CONNECTING...</div>
+    </div>
+  </header>
+
+  <!-- ═══════════════ MAIN 3-COLUMN WORKSPACE ═══════════════ -->
+  <main class="dashboard">
+
+    <!-- ─── LEFT PANEL: Controls & Algorithm Selection ─── -->
+    <aside class="panel left-panel" aria-label="Solver Controls">
+
+      <section class="panel-section">
+        <h2 class="section-title">
+          <span class="section-icon">◈</span> SOLVER ENGINE
+        </h2>
+        <div class="algo-group" id="algoSelector" role="radiogroup" aria-label="Algorithm Selection">
+          <label class="algo-option">
+            <input type="radio" name="algorithm" value="backtracking" />
+            <div class="algo-info">
+              <strong>Plain Backtracking</strong>
+              <span>Ch5 Uninformed DFS Baseline</span>
+            </div>
+            <span class="algo-badge bt">BT</span>
+          </label>
+          <label class="algo-option">
+            <input type="radio" name="algorithm" value="forward_checking" checked />
+            <div class="algo-info">
+              <strong>Forward Checking (FC)</strong>
+              <span>Ch5 Early Domain Pruning</span>
+            </div>
+            <span class="algo-badge fc">FC</span>
+          </label>
+          <label class="algo-option">
+            <input type="radio" name="algorithm" value="smart_csp" />
+            <div class="algo-info">
+              <strong>MRV + DH + LCV + AC-3</strong>
+              <span>Ch5 Informed Arc-Consistent</span>
+            </div>
+            <span class="algo-badge csp">CSP</span>
+          </label>
+          <label class="algo-option">
+            <input type="radio" name="algorithm" value="min_conflicts" />
+            <div class="algo-info">
+              <strong>Min-Conflicts Search</strong>
+              <span>Local Search Heuristic</span>
+            </div>
+            <span class="algo-badge mc">MC</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <h2 class="section-title">
+          <span class="section-icon">⚡</span> FAULT &amp; RECOVERY
+        </h2>
+        <p class="hint">Click any <strong>transformer node</strong> on the schematic to inject or clear a fault.</p>
+
+        <div class="btn-stack">
+          <button id="btnInjectT3" class="btn btn-danger" aria-label="Inject fault on T3">
+            <span class="btn-icon">✕</span> Inject Fault (T3)
+          </button>
+          <button id="btnSelfHeal" class="btn btn-primary" aria-label="Run self-heal algorithm">
+            <span class="btn-icon">↻</span> Run Self-Heal
+          </button>
+          <button id="btnReset" class="btn btn-secondary" aria-label="Reset grid to nominal state">
+            <span class="btn-icon">⟳</span> Reset Grid
+          </button>
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-header">
+            <label for="speedSlider">Trace Animation Speed</label>
+            <span id="speedLabel" class="slider-val">350 ms</span>
+          </div>
+          <input type="range" id="speedSlider" min="50" max="1000" step="50" value="350"
+                 aria-label="Animation speed in milliseconds" />
+          <div class="slider-ticks"><span>FAST</span><span>SLOW</span></div>
+        </div>
+      </section>
+
+      <section class="panel-section legend">
+        <h2 class="section-title">
+          <span class="section-icon">▦</span> GRID LEGEND
+        </h2>
+        <div class="legend-item">
+          <span class="swatch active-line"></span>
+          <span>Active Feeder Line</span>
+        </div>
+        <div class="legend-item">
+          <span class="swatch rerouted-line"></span>
+          <span>Rerouted Path (Self-Healed)</span>
+        </div>
+        <div class="legend-item">
+          <span class="swatch faulted-line"></span>
+          <span>Faulted / Blackout</span>
+        </div>
+        <div class="legend-item">
+          <span class="swatch constraint-line"></span>
+          <span>N-1 Redundancy Interlock</span>
+        </div>
+        <div class="legend-divider"></div>
+        <div class="legend-item">
+          <span class="node-swatch transformer"></span>
+          <span>Transformer Substation</span>
+        </div>
+        <div class="legend-item">
+          <span class="node-swatch generator"></span>
+          <span>Backup Generator (G1)</span>
+        </div>
+        <div class="legend-item">
+          <span class="node-swatch critical"></span>
+          <span>Critical Facility</span>
+        </div>
+        <div class="legend-item">
+          <span class="node-swatch zone"></span>
+          <span>Residential / Commercial Zone</span>
+        </div>
+      </section>
+
+    </aside>
+
+    <!-- ─── CENTER PANEL: Interactive SVG Schematic ─── -->
+    <section class="panel center-panel" aria-label="Grid Schematic">
+      <div class="schematic-header">
+        <div class="schematic-title-group">
+          <h2 id="gridTitle">SHOUBRA DISTRICT DISTRIBUTION GRID</h2>
+          <span class="sub-info">Click substations to toggle faults &nbsp;•&nbsp; Live MW load telemetry</span>
+        </div>
+        <div class="schematic-meta">
+          <span class="meta-pill" id="metaZones">— zones</span>
+          <span class="meta-pill" id="metaSources">— sources</span>
+        </div>
+      </div>
+
+      <!-- Heal-in-progress overlay -->
+      <div class="heal-overlay" id="healOverlay" aria-hidden="true">
+        <div class="heal-spinner"></div>
+        <span>SOLVER RUNNING…</span>
+      </div>
+
+      <div class="svg-wrapper">
+        <svg id="gridSvg" viewBox="0 0 920 560" preserveAspectRatio="xMidYMid meet"
+             role="img" aria-label="Interactive power grid schematic">
+          <defs>
+            <!-- Grid background pattern -->
+            <pattern id="gridPat" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1a2744" stroke-width="0.6"/>
+            </pattern>
+            <!-- Animated dash for rerouted feeder lines -->
+            <style>
+              .feeder-rerouted { stroke-dasharray: 12 5; animation: dashFlow 1s linear infinite; }
+              .feeder-blackout { stroke-dasharray: 7 4; animation: dashBlink 0.8s ease-in-out infinite alternate; }
+              .fault-ring { animation: faultPulse 1.1s ease-in-out infinite; }
+              .standby-ring { animation: standbyPulse 2.5s ease-in-out infinite; }
+              @keyframes dashFlow { to { stroke-dashoffset: -34; } }
+              @keyframes dashBlink { from { opacity: 1; } to { opacity: 0.3; } }
+              @keyframes faultPulse { 0%,100% { opacity: 1; r: 38; } 50% { opacity: 0.5; r: 44; } }
+              @keyframes standbyPulse { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
+            </style>
+            <!-- Glow filter for rerouted lines -->
+            <filter id="glowGold" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="3" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+            <filter id="glowRed" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="2.5" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+            <filter id="glowBlue" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="2" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+          <!-- Background fill + grid pattern -->
+          <rect width="920" height="560" fill="#080c14"/>
+          <rect width="920" height="560" fill="url(#gridPat)"/>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ─── RIGHT PANEL: KPIs, Benchmark Chart & Console ─── -->
+    <aside class="panel right-panel" aria-label="Telemetry and Analytics">
+
+      <section class="panel-section">
+        <h2 class="section-title">
+          <span class="section-icon">◉</span> RECOVERY TELEMETRY
+        </h2>
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">SOLVE TIME</span>
+            <span class="kpi-val" id="kpiTime">—</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">CONFLICTS</span>
+            <span class="kpi-val" id="kpiConflicts">—</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">SEARCH STEPS</span>
+            <span class="kpi-val" id="kpiSteps">—</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">SWITCH FLIPS</span>
+            <span class="kpi-val" id="kpiSwitches">—</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <h2 class="section-title">
+          <span class="section-icon">▬</span> ALGORITHM BENCHMARK
+        </h2>
+        <div class="chart-box" id="comparisonChart" aria-label="Algorithm comparison chart">
+          <p class="empty-msg">Run Self-Heal to benchmark<br>all 4 solvers on the active fault.</p>
+        </div>
+      </section>
+
+      <section class="panel-section console-section">
+        <h2 class="section-title">
+          <span class="section-icon">▶</span> SCADA EVENT CONSOLE
+        </h2>
+        <div class="console-toolbar">
+          <button class="console-btn" id="btnClearLog" aria-label="Clear console">CLR</button>
+          <span class="console-count" id="logCount">1 event</span>
+        </div>
+        <div class="console-log" id="consoleLog" role="log" aria-live="polite" aria-label="SCADA event log">
+          <div class="log-entry info"><span class="log-time">INIT</span> SCADA telemetry ready. Awaiting operator command…</div>
+        </div>
+      </section>
+
+    </aside>
+  </main>
+
+  <!-- SVG Hover Tooltip (positioned absolutely over the page) -->
+  <div class="svg-tooltip" id="svgTooltip" role="tooltip" aria-hidden="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
