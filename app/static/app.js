@@ -101,6 +101,250 @@ const svgTooltip     = document.getElementById("svgTooltip");
 const logCount       = document.getElementById("logCount");
 const clockDisplay   = document.getElementById("clockDisplay");
 const systemDot      = document.getElementById("systemDot");
+const btnToggleSound = document.getElementById("btnToggleSound");
+
+// ══════════════════════════════════════════════════════════════════
+//  SYNTHESIZED WEB AUDIO SCADA SOUND ENGINE (100% OFFLINE)
+// ══════════════════════════════════════════════════════════════════
+
+const ScadaAudio = (() => {
+  const STORAGE_KEY = "scada_sfx_muted";
+  const TRACE_STEP_COOLDOWN_MS = 70;
+
+  let ctx = null;
+  let muted = false;
+  let toggleBtn = null;
+  let lastTraceStepMs = 0;
+  let unlockBound = false;
+
+  function loadMutePref() {
+    try {
+      return localStorage.getItem(STORAGE_KEY) === "true";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function saveMutePref(val) {
+    try {
+      localStorage.setItem(STORAGE_KEY, String(val));
+    } catch (_) {
+      // Ignore storage errors in restricted environments
+    }
+  }
+
+  function syncButton() {
+    if (!toggleBtn) return;
+    toggleBtn.classList.toggle("muted", muted);
+    toggleBtn.setAttribute("aria-pressed", String(!muted));
+    const label = toggleBtn.querySelector(".sound-label");
+    if (label) {
+      label.textContent = muted ? "SFX MUTED" : "SFX ON";
+    }
+  }
+
+  function removeUnlockListeners() {
+    if (!unlockBound) return;
+    window.removeEventListener("pointerdown", handleFirstGesture);
+    window.removeEventListener("keydown", handleFirstGesture);
+    unlockBound = false;
+  }
+
+  function ensureContext() {
+    if (typeof window === "undefined") return null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    try {
+      if (!ctx) {
+        ctx = new AudioCtx();
+      }
+      if (ctx.state === "suspended") {
+        ctx.resume()
+          .then(() => {
+            if (ctx && ctx.state === "running") removeUnlockListeners();
+          })
+          .catch(() => {});
+      } else if (ctx.state === "running") {
+        removeUnlockListeners();
+      }
+    } catch (_) {
+      return null;
+    }
+    return ctx;
+  }
+
+  function handleFirstGesture() {
+    const audioCtx = ensureContext();
+    if (audioCtx && audioCtx.state === "running") {
+      removeUnlockListeners();
+    }
+  }
+
+  /**
+   * Schedule a single synthesized tone with smooth attack/release envelope
+   * and optional low-pass filtering + frequency glide.
+   */
+  function scheduleTone(audioCtx, {
+    type = "triangle",
+    freqStart,
+    freqEnd = null,
+    delay = 0,
+    duration = 0.14,
+    attack = 0.008,
+    gainPeak = 0.14,
+    filterFreq = null,
+    filterQ = 1.0
+  }) {
+    const t0 = audioCtx.currentTime + delay;
+    const tEnd = t0 + Math.max(0.02, duration);
+    const tAttack = Math.min(t0 + attack, tEnd - 0.008);
+
+    const osc = audioCtx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, t0);
+    if (freqEnd !== null && freqEnd > 0) {
+      osc.frequency.exponentialRampToValueAtTime(freqEnd, tEnd);
+    }
+
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(gainPeak, tAttack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(tAttack + 0.005, tEnd - 0.004));
+    gain.gain.linearRampToValueAtTime(0, tEnd);
+
+    if (filterFreq) {
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(filterFreq, t0);
+      filter.Q.setValueAtTime(filterQ, t0);
+      osc.connect(filter);
+      filter.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
+
+    gain.connect(audioCtx.destination);
+    osc.start(t0);
+    osc.stop(tEnd + 0.01);
+  }
+
+  function play(name) {
+    if (muted) return;
+    const audioCtx = ensureContext();
+    if (!audioCtx || audioCtx.state === "suspended") return;
+
+    try {
+      switch (name) {
+        case "inject_fault":
+          scheduleTone(audioCtx, {
+            type: "sawtooth", freqStart: 660, delay: 0, duration: 0.14,
+            attack: 0.006, gainPeak: 0.15, filterFreq: 1400, filterQ: 1.2
+          });
+          scheduleTone(audioCtx, {
+            type: "sawtooth", freqStart: 440, delay: 0.16, duration: 0.20,
+            attack: 0.006, gainPeak: 0.14, filterFreq: 1200, filterQ: 1.2
+          });
+          break;
+
+        case "clear_fault":
+          scheduleTone(audioCtx, {
+            type: "triangle", freqStart: 440, delay: 0, duration: 0.09,
+            attack: 0.005, gainPeak: 0.14, filterFreq: 2400
+          });
+          scheduleTone(audioCtx, {
+            type: "triangle", freqStart: 587.33, delay: 0.10, duration: 0.14,
+            attack: 0.005, gainPeak: 0.16, filterFreq: 2600
+          });
+          break;
+
+        case "heal_start":
+          scheduleTone(audioCtx, {
+            type: "triangle", freqStart: 520, freqEnd: 780, delay: 0, duration: 0.11,
+            attack: 0.005, gainPeak: 0.14, filterFreq: 2400
+          });
+          break;
+
+        case "trace_step": {
+          const nowMs = performance.now();
+          if (nowMs - lastTraceStepMs < TRACE_STEP_COOLDOWN_MS) return;
+          lastTraceStepMs = nowMs;
+          scheduleTone(audioCtx, {
+            type: "triangle", freqStart: 1100, freqEnd: 420, delay: 0, duration: 0.032,
+            attack: 0.003, gainPeak: 0.12, filterFreq: 2200
+          });
+          break;
+        }
+
+        case "heal_success":
+          scheduleTone(audioCtx, {
+            type: "triangle", freqStart: 523.25, delay: 0, duration: 0.22,
+            attack: 0.008, gainPeak: 0.13, filterFreq: 2600
+          });
+          scheduleTone(audioCtx, {
+            type: "triangle", freqStart: 659.25, delay: 0.075, duration: 0.24,
+            attack: 0.008, gainPeak: 0.13, filterFreq: 2600
+          });
+          scheduleTone(audioCtx, {
+            type: "triangle", freqStart: 783.99, delay: 0.15, duration: 0.36,
+            attack: 0.008, gainPeak: 0.13, filterFreq: 2600
+          });
+          break;
+
+        case "heal_fail":
+          scheduleTone(audioCtx, {
+            type: "sawtooth", freqStart: 220, delay: 0, duration: 0.16,
+            attack: 0.008, gainPeak: 0.16, filterFreq: 680, filterQ: 1.1
+          });
+          scheduleTone(audioCtx, {
+            type: "sawtooth", freqStart: 185, delay: 0.20, duration: 0.24,
+            attack: 0.008, gainPeak: 0.15, filterFreq: 620, filterQ: 1.1
+          });
+          break;
+
+        case "grid_reset":
+          scheduleTone(audioCtx, {
+            type: "sine", freqStart: 600, freqEnd: 400, delay: 0, duration: 0.18,
+            attack: 0.012, gainPeak: 0.13
+          });
+          break;
+
+        default:
+          break;
+      }
+    } catch (_) {
+      // Never allow audio failures to interrupt SCADA operations
+    }
+  }
+
+  function toggle() {
+    muted = !muted;
+    saveMutePref(muted);
+    syncButton();
+    if (!muted) {
+      ensureContext();
+    }
+    return muted;
+  }
+
+  function init(buttonEl) {
+    toggleBtn = buttonEl || null;
+    muted = loadMutePref();
+    syncButton();
+
+    if (toggleBtn) {
+      toggleBtn.addEventListener("click", toggle);
+    }
+
+    if (!unlockBound && typeof window !== "undefined") {
+      window.addEventListener("pointerdown", handleFirstGesture, { passive: true });
+      window.addEventListener("keydown", handleFirstGesture, { passive: true });
+      unlockBound = true;
+    }
+  }
+
+  return { init, play, toggle };
+})();
 
 // ══════════════════════════════════════════════════════════════════
 //  CLOCK
@@ -849,8 +1093,10 @@ async function toggleFault(sourceId) {
   }
 
   if (nextFaultState) {
+    ScadaAudio.play("inject_fault");
     logMessage(`[FAULT] ${sourceId} tripped offline! Dependent zones in BLACKOUT.`, "warn");
   } else {
+    ScadaAudio.play("clear_fault");
     logMessage(`[RESTORE] ${sourceId} brought back online.`, "ok");
   }
 }
@@ -869,6 +1115,7 @@ async function runSelfHeal() {
   }
 
   const algorithm = getSelectedAlgorithm();
+  ScadaAudio.play("heal_start");
   logMessage(`[SOLVER] Starting ${algorithm.toUpperCase()} self-heal…`, "info");
 
   // Show overlay & disable buttons
@@ -912,6 +1159,7 @@ async function runSelfHeal() {
     if (btnSkipAnim) btnSkipAnim.hidden = true;
     statusBanner.className  = "status-banner fault";
     statusBanner.textContent = "INSUFFICIENT CAPACITY — UNSOLVABLE";
+    ScadaAudio.play("heal_fail");
     logMessage("[FAIL] No conflict-free assignment within remaining grid capacity.", "warn");
     return;
   }
@@ -934,6 +1182,7 @@ async function runSelfHeal() {
     setHealingState(false, false);
     updateStatusBanner();
     renderGrid();
+    ScadaAudio.play("heal_success");
     logMessage(
       `[DONE] ${algorithm.toUpperCase()} complete in ${resultData.solve_time_ms} ms` +
       ` — ${resultData.switch_changes ?? 0} switch flips, ${resultData.conflicts_remaining ?? 0} conflicts.`,
@@ -970,6 +1219,7 @@ async function runSelfHeal() {
     }
 
     const conflicts = step.conflicts != null ? ` [${step.conflicts} conflicts]` : "";
+    ScadaAudio.play("trace_step");
     logMessage(step.message || `[Step ${step.step}] ${step.zone}: ${step.from_source} → ${step.to_source}${conflicts}`, "step");
     renderGrid();
     idx++;
@@ -1132,6 +1382,7 @@ function renderComparisonChart(comparison) {
 // ══════════════════════════════════════════════════════════════════
 
 async function resetGrid() {
+  ScadaAudio.play("grid_reset");
   if (animationTimer) {
     clearInterval(animationTimer);
     animationTimer = null;
@@ -1200,4 +1451,5 @@ speedSlider.addEventListener("input", () => {
 //  BOOT
 // ══════════════════════════════════════════════════════════════════
 
+ScadaAudio.init(btnToggleSound);
 initDashboard();

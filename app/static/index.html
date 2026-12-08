@@ -21,6 +21,25 @@
       SYSTEM NOMINAL — 0 CONFLICTS
     </div>
     <div class="topbar-right">
+      <button
+        type="button"
+        id="btnToggleSound"
+        class="sound-toggle"
+        aria-pressed="true"
+        aria-label="SCADA sound effects"
+        title="Toggle SCADA sound effects"
+      >
+        <svg class="sound-icon sound-icon-on" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M11 5L6 9H3v6h3l5 4V5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M18.5 5.5a9 9 0 0 1 0 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <svg class="sound-icon sound-icon-muted" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M11 5L6 9H3v6h3l5 4V5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span class="sound-label">SFX ON</span>
+      </button>
       <div class="clock" id="clockDisplay">--:--:--</div>
       <div class="mode-tag" id="connectionMode">CONNECTING...</div>
     </div>

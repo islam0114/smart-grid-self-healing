@@ -190,6 +190,66 @@ body {
   white-space: nowrap;
 }
 
+.sound-toggle {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(56,189,248,0.1);
+  color: var(--accent-blue);
+  border: 1px solid var(--accent-blue-dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.18s, background 0.18s, color 0.18s, box-shadow 0.18s;
+}
+
+.sound-toggle:hover {
+  border-color: var(--accent-blue);
+  background: rgba(56,189,248,0.16);
+  box-shadow: 0 0 8px rgba(56,189,248,0.22);
+}
+
+.sound-toggle:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+
+.sound-toggle.muted {
+  background: #0d1a2e;
+  color: var(--text-muted);
+  border-color: var(--panel-border);
+  box-shadow: none;
+}
+
+.sound-toggle.muted:hover {
+  color: var(--text-main);
+  border-color: var(--panel-border-hl);
+  background: #13223b;
+}
+
+.sound-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.sound-toggle .sound-icon-muted {
+  display: none;
+}
+
+.sound-toggle.muted .sound-icon-on {
+  display: none;
+}
+
+.sound-toggle.muted .sound-icon-muted {
+  display: block;
+}
+
 /* ── Main 3-Column Layout ───────────────────────────────────────── */
 .dashboard {
   flex: 1;
@@ -1015,4 +1075,5 @@ input[type="range"] {
   .heal-spinner    { animation: none; }
   .pulse-dot       { animation: none; }
   .status-banner.fault { animation: none; }
+  .sound-toggle    { transition: none; }
 }
