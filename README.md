@@ -33,6 +33,8 @@ This system models the power distribution grid as a **Constraint Satisfaction Pr
 
 ```text
 Project/
+├── start_project.bat                 # One-click Windows launcher (auto-detects Python, starts Flask & browser)
+├── stop_project.bat                  # One-click Windows shutdown script (stops server & frees port 5000)
 ├── requirements.txt                  # [Member 1] Python dependencies (flask, matplotlib, numpy)
 ├── README.md                         # [Member 1] Project documentation & integration guide
 ├── data/
@@ -66,6 +68,12 @@ Project/
 
 ## 4. Quickstart Setup
 
+### Windows One-Click Launch (Recommended)
+1. **Start the application:** Double-click `start_project.bat` (or run `.\start_project.bat` from the project root).
+   * Automatically detects `.venv`/`venv` or system Python, installs missing packages only if needed (offline-safe), starts the Flask SCADA server on port `5000`, and opens `http://127.0.0.1:5000` in your browser once ready.
+2. **Stop the application:** Double-click `stop_project.bat` (or run `.\stop_project.bat`) to cleanly terminate the server and free port `5000`.
+
+### Manual CLI Setup
 1. **Install dependencies:**
    ```bash
    pip install -r requirements.txt
