@@ -85,6 +85,9 @@
           <button id="btnSelfHeal" class="btn btn-primary" aria-label="Run self-heal algorithm">
             <span class="btn-icon">↻</span> Run Self-Heal
           </button>
+          <button id="btnSkipAnim" class="btn btn-secondary" aria-label="Skip trace animation" hidden>
+            <span class="btn-icon">⏭</span> Skip Animation
+          </button>
           <button id="btnReset" class="btn btn-secondary" aria-label="Reset grid to nominal state">
             <span class="btn-icon">⟳</span> Reset Grid
           </button>
@@ -195,8 +198,8 @@
             </filter>
           </defs>
           <!-- Background fill + grid pattern -->
-          <rect width="920" height="560" fill="#080c14"/>
-          <rect width="920" height="560" fill="url(#gridPat)"/>
+          <rect class="svg-bg" width="920" height="560" fill="#080c14"/>
+          <rect class="svg-bg" width="920" height="560" fill="url(#gridPat)"/>
         </svg>
       </div>
     </section>

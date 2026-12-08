@@ -385,6 +385,7 @@ body {
 .btn:hover::after { opacity: 1; }
 .btn:active { transform: scale(0.97); }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn[hidden] { display: none; }
 
 .btn-icon {
   font-size: 14px;

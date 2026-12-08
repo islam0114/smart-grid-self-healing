@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import sys
 from pathlib import Path
 
@@ -22,6 +23,8 @@ app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
 
 # Global live grid instance loaded from Contract (A) JSON
 grid_csp = PowerGridCSP(str(DATA_PATH))
+# Pre-heal faulted assignment snapshot so consecutive /api/heal calls compare fairly
+pre_heal_assignment: dict[str, str] | None = None
 
 
 def _compute_blackout_zones(csp: PowerGridCSP, assignment: dict[str, str]) -> list[str]:
@@ -81,6 +84,7 @@ def api_get_grid():
 @app.route("/api/fault", methods=["POST"])
 def api_toggle_fault():
     """Inject or clear a fault on a given power source."""
+    global pre_heal_assignment
     payload = request.get_json(silent=True) or {}
     source_id = str(payload.get("source_id", "")).strip()
     faulted = bool(payload.get("faulted", True))
@@ -93,12 +97,14 @@ def api_toggle_fault():
     else:
         grid_csp.restore_source(source_id)
 
+    pre_heal_assignment = None
     return jsonify(_build_grid_state_payload(grid_csp)), 200
 
 
 @app.route("/api/heal", methods=["POST"])
 def api_heal_grid():
     """Run the selected CSP/local-search solver and compare all available solvers."""
+    global pre_heal_assignment
     payload = request.get_json(silent=True) or {}
     algorithm = str(payload.get("algorithm", "smart_csp")).strip()
 
@@ -106,6 +112,12 @@ def api_heal_grid():
         solver_fn = get_solver(algorithm)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+
+    current = grid_csp.get_current_assignment()
+    if grid_csp.total_conflicts(current) > 0:
+        pre_heal_assignment = dict(current)
+    elif pre_heal_assignment is not None:
+        grid_csp.current_assignment = dict(pre_heal_assignment)
 
     # Snapshot the faulted state so every solver runs on the exact same problem
     comparison = run_all_solvers(grid_csp)
@@ -125,9 +137,12 @@ def api_heal_grid():
 @app.route("/api/reset", methods=["POST"])
 def api_reset_grid():
     """Restore all sources and reset zone assignments to initial_source."""
+    global pre_heal_assignment
     grid_csp.reset_grid()
+    pre_heal_assignment = None
     return jsonify({"status": "reset_complete"}), 200
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    debug_mode = os.environ.get("FLASK_DEBUG", "0").strip().lower() in ("1", "true", "yes")
+    app.run(host="127.0.0.1", port=5000, debug=debug_mode)

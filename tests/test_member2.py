@@ -297,7 +297,7 @@ class TestGridGenerator(unittest.TestCase):
 
 
 class TestHandTrace(unittest.TestCase):
-    """Verify every number in docs_member2/free_topic.md Section 6 against PowerGridCSP."""
+    """Verify every number in Docs/free_topic.md Section 6 against PowerGridCSP."""
 
     HAND_TRACE_GRID = {
         "metadata": {

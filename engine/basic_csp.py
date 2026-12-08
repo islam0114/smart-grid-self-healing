@@ -53,18 +53,26 @@ def solve_backtracking(
 
                 # Record step in trace for UI animation (capped at 200 entries)
                 if len(steps_trace) < 200:
-                    unassigned_count = len(variables) - len(assignment)
+                    preview = dict(initial_assignment)
+                    preview.update(assignment)
+                    live_conflicts = csp.total_conflicts(preview)
                     if prev_source != source:
-                        msg = f"[Step {metrics['steps']}] Rerouted {zone}: {prev_source} -> {source}"
+                        msg = (
+                            f"[Step {metrics['steps']}] Rerouted {zone}: "
+                            f"{prev_source} -> {source} (Conflicts: {live_conflicts})"
+                        )
                     else:
-                        msg = f"[Step {metrics['steps']}] Assigned {zone} to {source}"
+                        msg = (
+                            f"[Step {metrics['steps']}] Assigned {zone} to {source} "
+                            f"(Conflicts: {live_conflicts})"
+                        )
 
                     steps_trace.append({
                         "step": metrics["steps"],
                         "zone": str(zone),
                         "from_source": str(prev_source),
                         "to_source": str(source),
-                        "conflicts": unassigned_count,
+                        "conflicts": int(live_conflicts),
                         "message": msg
                     })
 
@@ -99,13 +107,14 @@ def solve_backtracking(
         }
 
     # Fallback return if unsolvable or timed out (Anti-Crash Rule)
+    current = csp.get_current_assignment()
     return {
         "algorithm": "backtracking",
         "solved": False,
         "timed_out": metrics["timed_out"],
         "assignment": {},
-        "source_loads": csp.compute_source_loads({}),
-        "conflicts_remaining": len(variables),
+        "source_loads": csp.compute_source_loads(current),
+        "conflicts_remaining": int(csp.total_conflicts(current)),
         "steps": metrics["steps"],
         "backtracks": metrics["backtracks"],
         "switch_changes": 0,
@@ -192,18 +201,26 @@ def solve_forward_checking(
                 if not domain_wipeout:
                     # Record step in trace for UI animation
                     if len(steps_trace) < 200:
-                        unassigned_count = len(variables) - len(assignment)
+                        preview = dict(initial_assignment)
+                        preview.update(assignment)
+                        live_conflicts = csp.total_conflicts(preview)
                         if prev_source != source:
-                            msg = f"[Step {metrics['steps']}] Rerouted {zone}: {prev_source} -> {source}"
+                            msg = (
+                                f"[Step {metrics['steps']}] Rerouted {zone}: "
+                                f"{prev_source} -> {source} (Conflicts: {live_conflicts})"
+                            )
                         else:
-                            msg = f"[Step {metrics['steps']}] Assigned {zone} to {source}"
+                            msg = (
+                                f"[Step {metrics['steps']}] Assigned {zone} to {source} "
+                                f"(Conflicts: {live_conflicts})"
+                            )
 
                         steps_trace.append({
                             "step": metrics["steps"],
                             "zone": str(zone),
                             "from_source": str(prev_source),
                             "to_source": str(source),
-                            "conflicts": unassigned_count,
+                            "conflicts": int(live_conflicts),
                             "message": msg
                         })
 
@@ -240,13 +257,14 @@ def solve_forward_checking(
         }
 
     # Fallback return if unsolvable or timed out (Anti-Crash Rule)
+    current = csp.get_current_assignment()
     return {
         "algorithm": "forward_checking",
         "solved": False,
         "timed_out": metrics["timed_out"],
         "assignment": {},
-        "source_loads": csp.compute_source_loads({}),
-        "conflicts_remaining": len(variables),
+        "source_loads": csp.compute_source_loads(current),
+        "conflicts_remaining": int(csp.total_conflicts(current)),
         "steps": metrics["steps"],
         "backtracks": metrics["backtracks"],
         "switch_changes": 0,

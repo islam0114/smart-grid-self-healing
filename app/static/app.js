@@ -81,6 +81,7 @@ let currentAssignment = {};    // { zoneId: sourceId }
 let reroutedZones   = new Set();
 let isOfflineDemo   = false;
 let animationTimer  = null;
+let pendingFinishAnimation = null;
 let isHealing       = false;
 let logEventCount   = 0;
 
@@ -95,6 +96,7 @@ const consoleLog     = document.getElementById("consoleLog");
 const speedSlider    = document.getElementById("speedSlider");
 const speedLabel     = document.getElementById("speedLabel");
 const healOverlay    = document.getElementById("healOverlay");
+const btnSkipAnim    = document.getElementById("btnSkipAnim");
 const svgTooltip     = document.getElementById("svgTooltip");
 const logCount       = document.getElementById("logCount");
 const clockDisplay   = document.getElementById("clockDisplay");
@@ -169,7 +171,31 @@ function computeLoads() {
       loads[sId].used_mw += gridState.zones[zId]?.load_mw ?? 0;
     }
   }
+  for (const info of Object.values(loads)) {
+    if (info.status === "standby" && info.used_mw > 0) {
+      info.status = "active";
+    }
+  }
   return loads;
+}
+
+/** Sync the Inject/Clear Fault (T3) button label with gridState. */
+function updateInjectT3Button() {
+  const btn = document.getElementById("btnInjectT3");
+  if (!btn) return;
+  const isFlt = gridState?.sources?.T3?.status === "faulted";
+  btn.innerHTML = `<span class="btn-icon">${isFlt ? "✓" : "✕"}</span> ${isFlt ? "Clear Fault (T3)" : "Inject Fault (T3)"}`;
+}
+
+/** Recompute reroutedZones strictly against each zone's initial_source. */
+function recomputeReroutedZones(assignment) {
+  reroutedZones.clear();
+  if (!gridState || !assignment) return;
+  for (const [zId, sId] of Object.entries(assignment)) {
+    if (gridState.zones[zId] && sId !== gridState.zones[zId].initial_source) {
+      reroutedZones.add(zId);
+    }
+  }
 }
 
 /** Count zones whose assigned source is missing or faulted. */
@@ -259,6 +285,7 @@ function applyGridData(data) {
   }
 
   reroutedZones.clear();
+  updateInjectT3Button();
   updateStatusBanner();
   renderGrid();
 }
@@ -552,9 +579,10 @@ function renderGrid() {
       hideTooltip();
     });
 
-    const isFaulted = sObj.status === "faulted";
-    const isStandby = sObj.status === "standby";
-    const isGen     = sObj.type   === "generator";
+    const effectiveStatus = loads[sId]?.status ?? sObj.status;
+    const isFaulted = effectiveStatus === "faulted";
+    const isStandby = effectiveStatus === "standby";
+    const isGen     = sObj.type === "generator";
 
     const strokeColor = isFaulted ? "#f04040" : isGen ? "#f5a623" : "#38bdf8";
     const fillColor   = isFaulted ? "#2b0f10" : isGen ? "#1a1200" : "#0a1322";
@@ -733,7 +761,7 @@ function renderGrid() {
 function showTooltipSource(e, sId, sObj, loadInfo) {
   const usedMw = loadInfo?.used_mw ?? 0;
   const pct    = Math.min(100, Math.round((usedMw / sObj.capacity_mw) * 100));
-  const status = sObj.status.toUpperCase();
+  const status = (loadInfo?.status ?? sObj.status).toUpperCase();
 
   svgTooltip.innerHTML = `
     <div class="tt-title">${sObj.name} [${sId}]</div>
@@ -815,6 +843,7 @@ async function toggleFault(sourceId) {
     // Offline mode: mutate local state
     gridState.sources[sourceId].status = nextFaultState ? "faulted" : "active";
     reroutedZones.clear();
+    updateInjectT3Button();
     updateStatusBanner();
     renderGrid();
   }
@@ -843,7 +872,7 @@ async function runSelfHeal() {
   logMessage(`[SOLVER] Starting ${algorithm.toUpperCase()} self-heal…`, "info");
 
   // Show overlay & disable buttons
-  setHealingState(true);
+  setHealingState(true, true);
 
   let resultData = null;
 
@@ -858,7 +887,8 @@ async function runSelfHeal() {
       resultData = await res.json();
     } catch (err) {
       logMessage(`[ERR] Solver request failed: ${err.message}`, "warn");
-      setHealingState(false);
+      setHealingState(false, false);
+      if (btnSkipAnim) btnSkipAnim.hidden = true;
       return;
     }
   } else {
@@ -866,8 +896,6 @@ async function runSelfHeal() {
     // Brief artificial delay so overlay is visible
     await new Promise(r => setTimeout(r, 300));
   }
-
-  setHealingState(false);
 
   // Update KPI cards
   animateKpi("kpiTime",      `${Number(resultData.solve_time_ms).toFixed(2)} ms`);
@@ -880,6 +908,8 @@ async function runSelfHeal() {
   }
 
   if (!resultData.solved) {
+    setHealingState(false, false);
+    if (btnSkipAnim) btnSkipAnim.hidden = true;
     statusBanner.className  = "status-banner fault";
     statusBanner.textContent = "INSUFFICIENT CAPACITY — UNSOLVABLE";
     logMessage("[FAIL] No conflict-free assignment within remaining grid capacity.", "warn");
@@ -890,38 +920,41 @@ async function runSelfHeal() {
   const trace = resultData.steps_trace || [];
   const delay = Math.max(50, parseInt(speedSlider.value, 10));
 
-  if (trace.length === 0) {
-    // No trace — apply final assignment directly
-    currentAssignment = { ...resultData.assignment };
-    reroutedZones.clear();
-    // Mark all changed zones as rerouted
-    for (const [zId, sId] of Object.entries(resultData.assignment)) {
-      if (gridState.zones[zId]) {
-        const initial = gridState.zones[zId].initial_source;
-        if (sId !== initial) reroutedZones.add(zId);
-      }
+  const completeAnimation = () => {
+    if (animationTimer) {
+      clearInterval(animationTimer);
+      animationTimer = null;
     }
+    pendingFinishAnimation = null;
+    if (btnSkipAnim) btnSkipAnim.hidden = true;
+
+    // Apply canonical final assignment and recompute reroutedZones strictly vs initial_source
+    currentAssignment = { ...resultData.assignment };
+    recomputeReroutedZones(resultData.assignment);
+    setHealingState(false, false);
     updateStatusBanner();
     renderGrid();
-    logMessage(`[DONE] Self-healing complete in ${resultData.solve_time_ms} ms (${resultData.switch_changes ?? 0} switches flipped).`, "ok");
+    logMessage(
+      `[DONE] ${algorithm.toUpperCase()} complete in ${resultData.solve_time_ms} ms` +
+      ` — ${resultData.switch_changes ?? 0} switch flips, ${resultData.conflicts_remaining ?? 0} conflicts.`,
+      "ok"
+    );
+  };
+
+  if (trace.length === 0) {
+    completeAnimation();
     return;
   }
+
+  // Hide spinner overlay while keeping controls locked during trace playback
+  setHealingState(true, false);
+  if (btnSkipAnim) btnSkipAnim.hidden = false;
+  pendingFinishAnimation = completeAnimation;
 
   let idx = 0;
   animationTimer = setInterval(() => {
     if (idx >= trace.length) {
-      clearInterval(animationTimer);
-      animationTimer = null;
-
-      // Apply canonical final assignment
-      currentAssignment = { ...resultData.assignment };
-      updateStatusBanner();
-      renderGrid();
-      logMessage(
-        `[DONE] ${algorithm.toUpperCase()} complete in ${resultData.solve_time_ms} ms` +
-        ` — ${resultData.switch_changes ?? 0} switch flips, ${resultData.conflicts_remaining ?? 0} conflicts.`,
-        "ok"
-      );
+      completeAnimation();
       return;
     }
 
@@ -952,9 +985,9 @@ function animateKpi(id, value) {
   setTimeout(() => el.classList.remove("updated"), 600);
 }
 
-function setHealingState(active) {
+function setHealingState(active, showOverlay = active) {
   isHealing = active;
-  healOverlay.classList.toggle("active", active);
+  healOverlay.classList.toggle("active", Boolean(showOverlay));
   document.getElementById("btnSelfHeal").disabled = active;
   document.getElementById("btnReset").disabled    = active;
   document.getElementById("btnInjectT3").disabled = active;
@@ -992,10 +1025,10 @@ function simulateOfflineSolve(algorithm) {
   }
 
   const benchmarks = {
-    backtracking:    { solve_time_ms: 1.42, steps: 536 },
-    forward_checking:{ solve_time_ms: 0.89, steps: 204 },
-    smart_csp:       { solve_time_ms: 0.31, steps:  14 },
-    min_conflicts:   { solve_time_ms: 0.24, steps:   9 }
+    backtracking:    { solve_time_ms: 1.42, steps: 536, solved: true },
+    forward_checking:{ solve_time_ms: 0.89, steps: 204, solved: true },
+    smart_csp:       { solve_time_ms: 0.31, steps:  14, solved: true },
+    min_conflicts:   { solve_time_ms: 0.24, steps:   9, solved: true }
   };
 
   const bench = benchmarks[algorithm] ?? benchmarks.forward_checking;
@@ -1036,14 +1069,18 @@ function renderComparisonChart(comparison) {
     return;
   }
 
-  const times   = entries.map(([, v]) => v.solve_time_ms ?? 0);
-  const maxTime = Math.max(...times, 0.01);
-  const minTime = Math.min(...times);
+  const times       = entries.map(([, v]) => v.solve_time_ms ?? 0);
+  const maxTime     = Math.max(...times, 0.01);
+  const solvedTimes = entries
+    .filter(([, v]) => v.solved === true)
+    .map(([, v]) => v.solve_time_ms ?? 0);
+  const minSolvedTime = solvedTimes.length > 0 ? Math.min(...solvedTimes) : null;
 
   for (const [algoName, stats] of entries) {
     const timeMsRaw = stats.solve_time_ms ?? 0;
     const pct       = Math.max(5, Math.round((timeMsRaw / maxTime) * 100));
-    const isWinner  = timeMsRaw === minTime;
+    const isSolved  = stats.solved === true;
+    const isWinner  = isSolved && minSolvedTime !== null && timeMsRaw === minSolvedTime;
     const label     = ALGO_NAMES[algoName] ?? algoName;
 
     const row = document.createElement("div");
@@ -1064,7 +1101,9 @@ function renderComparisonChart(comparison) {
 
     const statSpan = document.createElement("span");
     statSpan.className = `bar-stat${isWinner ? " winner-stat" : ""}`;
-    statSpan.textContent = `${timeMsRaw.toFixed(2)}ms · ${stats.steps ?? 0} steps`;
+    statSpan.textContent = isSolved
+      ? `${timeMsRaw.toFixed(2)}ms · ${stats.steps ?? 0} steps`
+      : `${timeMsRaw.toFixed(2)}ms · FAIL`;
 
     meta.appendChild(algoSpan);
     meta.appendChild(statSpan);
@@ -1097,6 +1136,10 @@ async function resetGrid() {
     clearInterval(animationTimer);
     animationTimer = null;
   }
+  pendingFinishAnimation = null;
+  if (btnSkipAnim) btnSkipAnim.hidden = true;
+  setHealingState(false, false);
+
   if (!isOfflineDemo) {
     try {
       await fetch("/api/reset", { method: "POST" });
@@ -1125,22 +1168,21 @@ async function resetGrid() {
 //  EVENT LISTENERS
 // ══════════════════════════════════════════════════════════════════
 
-document.getElementById("btnInjectT3").addEventListener("click", () => {
+document.getElementById("btnInjectT3").addEventListener("click", async () => {
   if (!gridState || !gridState.sources["T3"]) return;
-  // If T3 is not currently faulted, inject fault. Otherwise clear it.
-  toggleFault("T3");
-  // Update button text to reflect state
-  const btn  = document.getElementById("btnInjectT3");
-  const isFlt = gridState?.sources?.T3?.status === "faulted";
-  btn.innerHTML = `<span class="btn-icon">${isFlt ? "✓" : "✕"}</span> ${isFlt ? "Clear Fault (T3)" : "Inject Fault (T3)"}`;
+  await toggleFault("T3");
+  updateInjectT3Button();
 });
 
 document.getElementById("btnSelfHeal").addEventListener("click", runSelfHeal);
 
+if (btnSkipAnim) {
+  btnSkipAnim.addEventListener("click", () => {
+    if (pendingFinishAnimation) pendingFinishAnimation();
+  });
+}
+
 document.getElementById("btnReset").addEventListener("click", () => {
-  // Reset inject button label too
-  document.getElementById("btnInjectT3").innerHTML =
-    `<span class="btn-icon">✕</span> Inject Fault (T3)`;
   resetGrid();
 });
 
